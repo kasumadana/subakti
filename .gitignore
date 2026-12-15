@@ -1,0 +1,15 @@
+# Private frontend planning documents and local competition material
+/docs/frontend-local/
+/software-development.pdf
+
+# Local environment and generated files
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+*.log

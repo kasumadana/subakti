@@ -1,0 +1,397 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--text);
+}
+
+.body {
+  flex: 1;
+  padding: 20px;
+}
+
+.panel h2 {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.panel h3 {
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+}
+
+.body > h2:focus {
+  outline: none;
+}
+.body > p,
+.dialog > p {
+  margin-top: 12px;
+}
+.panel strong,
+.panel th,
+.panel button {
+  font-weight: 600;
+}
+
+.panel .meta,
+.note {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.panel .meta {
+  margin-top: 3px;
+}
+.section {
+  margin: 18px 0 10px;
+}
+.row,
+.tools,
+.links,
+.values,
+.success,
+.issue,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.row,
+.links {
+  justify-content: space-between;
+}
+.row {
+  flex-wrap: wrap;
+}
+.values {
+  white-space: nowrap;
+}
+.values svg,
+.issue svg,
+.success svg {
+  flex: none;
+}
+.gates {
+  margin: 16px 0 12px;
+}
+.labels,
+.gate {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(50px, 1fr) minmax(44px, 0.8fr) 80px 40px;
+  gap: 8px;
+  min-height: 46px;
+}
+.labels {
+  color: var(--text-muted);
+  min-height: 24px;
+  font-size: 14px;
+}
+.gate > span:nth-child(2),
+.labels > span:nth-child(2) {
+  text-align: right;
+  padding-right: 6px;
+}
+.gateName {
+  display: grid;
+  line-height: 18px;
+}
+.gateName small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.labels > span:nth-child(3) {
+  text-align: center;
+}
+.gate select {
+  width: 100%;
+  font: inherit;
+  font-weight: 500;
+  padding: 4px 6px;
+  color: var(--text);
+  border-radius: 5px;
+  border: 1px solid var(--border-control);
+  background: var(--surface);
+  min-height: 36px;
+  cursor: pointer;
+}
+.gate select:disabled {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  cursor: default;
+  opacity: 1;
+}
+.icon,
+.primary,
+.reject,
+.back,
+.restart,
+.links button,
+.ready,
+.report {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  gap: 6px;
+  border-radius: 6px;
+  color: var(--brand);
+  font-size: 15px;
+}
+.icon {
+  width: 40px;
+  color: var(--text-secondary);
+}
+.icon[aria-pressed="true"],
+.icon:hover,
+.ready {
+  background: var(--surface-selected);
+  color: var(--brand);
+}
+.success,
+.issue {
+  font-size: 14px;
+  font-weight: 500;
+}
+.success {
+  color: var(--success);
+}
+.blocked,
+.issue,
+.report {
+  color: var(--danger);
+}
+.blocked {
+  grid-column: 3 / -1;
+  font-size: 14px;
+}
+.issue {
+  align-items: flex-start;
+}
+.issue svg {
+  margin-top: 1px;
+}
+.links {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.links button,
+.restart {
+  font-size: 14px;
+}
+.links button:hover,
+.restart:hover,
+.back:hover,
+.report:hover {
+  text-decoration: underline;
+}
+.actions {
+  justify-content: flex-end;
+}
+.panel > .actions {
+  position: sticky;
+  bottom: 0;
+  padding: 14px 20px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.actions > *,
+.finalActions > * {
+  min-height: 44px;
+}
+.primary {
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 8px 12px;
+  flex: 1;
+}
+.primary:not(:disabled):hover,
+.ready:hover {
+  background: var(--brand-hover);
+  color: var(--on-brand);
+}
+.primary:disabled {
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+.reject,
+.back {
+  padding: 6px 12px;
+}
+.reject {
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+.reject:hover {
+  background: var(--danger-bg);
+}
+.finalActions {
+  display: grid;
+  width: 100%;
+}
+.trace,
+.readiness {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+.trace li {
+  position: relative;
+  padding: 0 0 16px 22px;
+  color: var(--text-secondary);
+}
+.trace li::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.trace li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 19px;
+  bottom: -4px;
+  left: 4px;
+  width: 1px;
+  background: var(--border-control);
+}
+.trace li:last-child {
+  padding-bottom: 0;
+}
+.readiness .row {
+  min-height: 54px;
+}
+.ready {
+  padding: 0 10px;
+}
+.report {
+  padding: 0 2px;
+}
+.dialog {
+  margin: auto;
+  padding: 20px 24px 24px;
+  border-radius: var(--radius-lg);
+  border: none;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-overlay);
+  width: min(440px, 100% - 32px);
+  max-height: calc(100dvh - 32px);
+}
+.dialog::backdrop {
+  background: rgb(32 45 44 / 36%);
+}
+.dialog .actions {
+  margin-top: 24px;
+  flex-wrap: wrap;
+}
+.dialog .primary {
+  flex: none;
+}
+.dialog .row {
+  flex-wrap: nowrap;
+}
+.table {
+  max-height: 58dvh;
+  overflow: auto;
+  margin-top: 16px;
+}
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  text-align: right;
+  white-space: nowrap;
+}
+.table caption {
+  text-align: left;
+  padding-bottom: 8px;
+}
+.table th,
+.table td {
+  padding: 6px 4px;
+}
+.table td svg {
+  display: inline-block;
+}
+.table th:first-child {
+  text-align: left;
+}
+.table thead {
+  position: sticky;
+  top: 0;
+  background: var(--surface-subtle);
+}
+.table tr[aria-current] {
+  color: var(--brand);
+  background: var(--surface-selected);
+}
+
+@media (min-width: 1024px) and (max-height: 790px) {
+  .body {
+    padding-block: 10px 4px;
+  }
+  .section {
+    margin-block: 8px 5px;
+  }
+  .links {
+    margin-top: 8px;
+    padding-top: 2px;
+  }
+  .gate {
+    min-height: 44px;
+  }
+  .gates {
+    margin-block: 10px 6px;
+  }
+  .panel > .actions {
+    padding-block: 12px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .panel > .actions {
+    position: static;
+  }
+  .panel button,
+  .gate select {
+    min-height: 44px;
+  }
+  .icon {
+    width: 44px;
+  }
+  .gate {
+    min-height: 52px;
+  }
+  .links button,
+  .panel .meta,
+  .note {
+    font-size: 15px;
+  }
+  .dialog {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 370px) {
+  .labels,
+  .gate {
+    gap: 4px;
+  }
+  .dialog .actions > * {
+    flex: 1 1 100%;
+  }
+}
