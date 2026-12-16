@@ -316,3 +316,33 @@ def test_schedule_revisions_immutable_and_stale_approval_rejected(db_engine) -> 
                     "WHERE id = 'ver-stale'"
                 )
             )
+
+    # 3. Direct DELETE on schedule_revisions rejected (Catatan B)
+    with pytest.raises((InternalError, ProgrammingError)):
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "DELETE FROM schedule_revisions "
+                    "WHERE version_id = 'ver-stale' AND revision = 1"
+                )
+            )
+
+    # 4. DRAFT with non-null approved_revision/hash rejected (Catatan C)
+    with pytest.raises(IntegrityError):
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE schedule_versions "
+                    "SET approved_revision = 2, approved_candidate_hash = 'sha256:bogus' "
+                    "WHERE id = 'ver-stale'"
+                )
+            )
+
+    # 5. CASCADE DELETE via parent schedule_versions still succeeds (Catatan B)
+    with db_engine.begin() as conn:
+        conn.execute(text("DELETE FROM schedule_versions WHERE id = 'ver-stale'"))
+    with db_engine.connect() as conn:
+        remaining = conn.execute(
+            text("SELECT count(*) FROM schedule_revisions WHERE version_id = 'ver-stale'")
+        ).scalar_one()
+        assert remaining == 0

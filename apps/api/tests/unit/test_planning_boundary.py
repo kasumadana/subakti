@@ -11,7 +11,7 @@ from subakti_api.planning.contracts import DraftWriterPort
 PLANNING_PKG = "subakti_api.planning"
 PLANNING_DIR = Path(__file__).resolve().parents[2] / "src" / "subakti_api" / "planning"
 ALLOWED_THIRD_PARTY = {"pydantic", "ortools", "langgraph", "langchain_core"}
-FORBIDDEN_STDLIB = {"os", "subprocess", "socket", "http", "urllib", "sqlite3"}
+FORBIDDEN_STDLIB = {"os", "subprocess", "socket", "http", "urllib", "sqlite3", "importlib"}
 
 
 def _resolve_import_targets(node: ast.AST) -> list[str]:
@@ -31,6 +31,12 @@ def _find_violations_in_source(source: str, filename: str) -> list[str]:
     bad: list[str] = []
     tree = ast.parse(source, filename=filename)
     for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id == "__import__":
+                bad.append(f"{filename}: __import__")
+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "__import__":
+                bad.append(f"{filename}: {node.func.attr}")
+            continue
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
         for name in _resolve_import_targets(node):
@@ -62,10 +68,12 @@ def test_allowlist_catches_relative_and_forbidden_imports() -> None:
             "from .. import db",
             "import httpx",
             "import pydantic_settings",
+            "import importlib",
+            '__import__("sqlalchemy")',
         ]
     )
     violations = _find_violations_in_source(evil_source, "evil.py")
-    assert len(violations) == 5, f"Seharusnya menangkap 5 pelanggaran, dapat: {violations}"
+    assert len(violations) == 7, f"Seharusnya menangkap 7 pelanggaran, dapat: {violations}"
 
 
 def test_draft_writer_port_only_exposes_create_draft() -> None:
