@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -177,7 +178,9 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
       }}
     >
       <header className={s.header}>
-        <Wordmark />
+        <Link href="/" aria-label="Beranda Subakti">
+          <Wordmark />
+        </Link>
         <nav aria-label="Navigasi utama">
           <a aria-current="page" href="#pusat">
             <PanelsTopLeft size={17} />
@@ -193,6 +196,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
         </span>
         <button type="button" className={s.help} aria-label="Panduan" onClick={() => open("guide")}>
           <CircleHelp size={19} />
+          <span>Panduan</span>
         </button>
         <span className={s.person}>
           <UserRound size={17} /> Koordinator
@@ -230,7 +234,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
               <List size={17} /> Jaringan
             </button>
             <button type="button" className={s.primary} onClick={start} disabled={unavailable}>
-              {plan ? planLabel[plan.status] : "Susun rencana"}
+              {plan ? planLabel[plan.status] : "Susun rencana AI"}
               <ArrowRight size={17} />
             </button>
           </div>
@@ -239,7 +243,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
           {comparing && (
             <div className={s.comparison}>
               <button type="button" aria-pressed={!proposed} onClick={() => setProposed(false)}>
-                Baseline
+                Jadwal awal
               </button>
               <button type="button" aria-pressed={proposed} onClick={() => setProposed(true)}>
                 {planName}

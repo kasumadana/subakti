@@ -10,6 +10,7 @@ Do not commit private local documents, credentials or generated output.
 ## Where to work
 
 - `app/` contains routes and the root layout. Keep routes thin.
+- `features/landing/` introduces the interactive map and simulated AI workflow.
 - `features/command-center/` composes the workspace and its selection state.
 - `features/corridor/` owns the schematic map and its drawing coordinates.
 - `features/timeline/` owns time navigation and the chart.
@@ -25,8 +26,8 @@ Do not commit private local documents, credentials or generated output.
 Use TypeScript, two-space indentation and the repository Prettier configuration.
 Run `pnpm format` before submitting changes and `pnpm format:check` to verify.
 Use Indonesian UI copy with explicit units, WITA timestamps and data provenance.
-Use Atkinson Hyperlegible Next for operational UI and Newsreader for public
-location headings. Preserve the map-first Atlas Tata Air composition.
+Use Atkinson Hyperlegible Next for operational UI and Newsreader for landing
+and public location headings. Preserve the map-first Atlas Tata Air composition.
 
 Keep selected time and feature synchronized across map, list, detail and
 timeline. Provide keyboard access and visible focus. Never treat missing data

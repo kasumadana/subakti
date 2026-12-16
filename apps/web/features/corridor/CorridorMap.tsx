@@ -17,14 +17,15 @@ import s from "./map.module.css";
 
 export type AtlasHandle = { locate: (id: string) => void };
 type MapProps = {
-  ref: Ref<AtlasHandle>;
+  ref?: Ref<AtlasHandle>;
   network: Network;
   slot: Slot;
   selected: string;
   onSelect: (id: string) => void;
-  expanded: boolean;
-  onExpand: () => void;
-};
+} & (
+  | { preview: true; expanded?: never; onExpand?: never }
+  | { preview?: false; expanded: boolean; onExpand: () => void }
+);
 
 const origin = { zoom: 1, x: 0, y: 0 };
 function clamp(view: typeof origin) {
@@ -44,6 +45,7 @@ export function CorridorMap({
   onSelect,
   expanded,
   onExpand,
+  preview,
 }: MapProps) {
   const [view, setView] = useState(origin);
   const [layers, setLayers] = useState({ parcels: true, urban: true, gates: true });
@@ -224,7 +226,8 @@ export function CorridorMap({
             </button>
           );
         })}
-        {layers.gates &&
+        {!preview &&
+          layers.gates &&
           network.gates.map((gate) => (
             <button
               type="button"
@@ -265,67 +268,80 @@ export function CorridorMap({
           Tukad Badung
         </span>
       </div>
-      <div
-        className={s.layers}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-        }}
-      >
-        <button type="button" ref={menu} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          <Layers size={17} /> Lapisan
-        </button>
-        {open && (
-          <div className={s.layerList}>
-            {(
-              [
-                ["parcels", "Petak sawah"],
-                ["urban", "Kawasan ekonomi"],
-                ["gates", "Temuku"],
-              ] as const
-            ).map(([id, name]) => (
+      {!preview && (
+        <>
+          <div
+            className={s.layers}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+            }}
+          >
+            <button
+              type="button"
+              ref={menu}
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+            >
+              <Layers size={17} /> Lapisan
+            </button>
+            {open && (
+              <div className={s.layerList}>
+                {(
+                  [
+                    ["parcels", "Petak sawah"],
+                    ["urban", "Kawasan ekonomi"],
+                    ["gates", "Temuku"],
+                  ] as const
+                ).map(([id, name]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    aria-pressed={layers[id]}
+                    onClick={() => setLayers((prev) => ({ ...prev, [id]: !prev[id] }))}
+                  >
+                    {name}
+                    <Check size={16} style={{ visibility: layers[id] ? "visible" : "hidden" }} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className={s.tools}>
+            <button
+              type="button"
+              onClick={onExpand}
+              title={expanded ? "Kecilkan peta" : "Perluas peta"}
+            >
+              {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            </button>
+            <div>
               <button
                 type="button"
-                key={id}
-                aria-pressed={layers[id]}
-                onClick={() => setLayers((prev) => ({ ...prev, [id]: !prev[id] }))}
+                onClick={() => zoomBy(0.5)}
+                disabled={view.zoom >= 3}
+                title="Perbesar"
               >
-                {name}
-                <Check size={16} style={{ visibility: layers[id] ? "visible" : "hidden" }} />
+                <Plus size={19} />
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => zoomBy(-0.5)}
+                disabled={view.zoom === 1}
+                title="Perkecil"
+              >
+                <Minus size={19} />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setView(origin)}
+              title="Kembali ke seluruh jaringan"
+            >
+              <LocateFixed size={19} />
+            </button>
           </div>
-        )}
-      </div>
-      <div className={s.tools}>
-        <button
-          type="button"
-          onClick={onExpand}
-          title={expanded ? "Kecilkan peta" : "Perluas peta"}
-        >
-          {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-        </button>
-        <div>
-          <button
-            type="button"
-            onClick={() => zoomBy(0.5)}
-            disabled={view.zoom >= 3}
-            title="Perbesar"
-          >
-            <Plus size={19} />
-          </button>
-          <button
-            type="button"
-            onClick={() => zoomBy(-0.5)}
-            disabled={view.zoom === 1}
-            title="Perkecil"
-          >
-            <Minus size={19} />
-          </button>
-        </div>
-        <button type="button" onClick={() => setView(origin)} title="Kembali ke seluruh jaringan">
-          <LocateFixed size={19} />
-        </button>
-      </div>
+        </>
+      )}
       <div className={s.legend} aria-label="Legenda beban terhadap kapasitas">
         <strong>
           <Waves size={16} /> Beban

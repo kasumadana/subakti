@@ -44,7 +44,7 @@ function Trace({ plan }: { plan: Plan }) {
         ))}
       </ol>
       <p className={styles.note}>
-        Jejak memakai skenario tetap. Tidak ada panggilan agen atau perhitungan optimasi.
+        Contoh alur kerja agen AI. Demo ini memakai data tetap tanpa menjalankan AI atau optimasi.
       </p>
     </>
   );
@@ -59,6 +59,9 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
   const base = network.baseline.find((item) => item.timestamp === timestamp);
   if (!slot || !base) return <p>Data jam ini belum tersedia.</p>;
   const downstream = network.segments.find((segment) => segment.id === "hilir");
+  const changes = network.parcels.filter(
+    ({ id }) => slot.parcelStatus[id] && slot.parcelStatus[id] !== base.parcelStatus[id],
+  );
   return (
     <>
       <div className={styles.row}>
@@ -70,6 +73,16 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
       </div>
       {slot.loads.hilir == null && (
         <p className={styles.note}>Simulasi tidak menghitung ulang beban setelah perubahan.</p>
+      )}
+      {changes.length > 0 && (
+        <details className={styles.effects}>
+          <summary>Perubahan di {changes.length} petak sawah</summary>
+          {changes.map(({ id, name, phase }) => (
+            <p key={id}>
+              {name} ({phase}) · {base.parcelStatus[id]} → {slot.parcelStatus[id]}
+            </p>
+          ))}
+        </details>
       )}
       <div className={styles.gates}>
         <div className={styles.labels} aria-hidden="true">
@@ -198,7 +211,7 @@ export function Workbench(props: Props) {
   const reviewing = phase === "running" || phase === "replanning";
   const count = network.gates.filter((gate) => gate.id !== plan.blocked).length;
   const headings = {
-    running: "Jejak simulasi",
+    running: "Jejak simulasi agen AI",
     replanning: "Rencana perlu diubah",
     draft: "Tinjau draf",
     pending: "Kesiapan lapangan",
@@ -241,6 +254,12 @@ export function Workbench(props: Props) {
               <p className={styles.issue}>
                 <CircleAlert size={18} /> {plan.blocked} terhambat. Tinjau ulang perubahan sebelum
                 menyetujui jadwal pengganti.
+              </p>
+            )}
+            {phase === "running" && (
+              <p className={styles.request}>
+                “Susun jadwal untuk mengurangi beban di Gajah Mada sambil memenuhi kebutuhan air
+                sawah.”
               </p>
             )}
             <Trace plan={plan} />

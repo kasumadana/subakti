@@ -35,6 +35,15 @@ export const planLabel = {
   final: "Jadwal final",
 };
 
+const nextStep = {
+  running: "Baca contoh analisis agen AI, lalu tinjau jadwal yang diusulkan.",
+  draft: "Bandingkan jadwal awal dan usulan di peta. Anda bisa mengubah bukaan sebelum menyetujui.",
+  invalid: "Perbaiki bukaan yang ditandai sebelum melanjutkan.",
+  pending: "Periksa kesiapan setiap pintu. Laporkan jika ada yang tersumbat.",
+  replanning: "Periksa jadwal pengganti. Persetujuan sebelumnya tidak berlaku lagi.",
+  final: "Jadwal simulasi sudah final. Buka status publik untuk melihat jadwal.",
+};
+
 export function Risk({
   network,
   plan,
@@ -52,12 +61,10 @@ export function Risk({
   if (plan)
     return (
       <section className={s.risk}>
-        <h2 className={s.progress}>Jejak simulasi</h2>
-        <ol className={s.steps}>
-          {plan.trace.slice(-2).map((message, i) => (
-            <li key={i}>{message}</li>
-          ))}
-        </ol>
+        <h2 className={s.progress}>
+          {plan.status === "final" ? "Jadwal final" : "Langkah berikutnya"}
+        </h2>
+        <p className={s.steps}>{nextStep[plan.status]}</p>
         <button type="button" className={s.textButton} onClick={onStart}>
           Buka rencana <ArrowRight size={16} />
         </button>
@@ -85,11 +92,11 @@ export function Risk({
         <p>
           {disabled
             ? "Penyusunan rencana menunggu data lengkap dan terbaru."
-            : "Beban saluran Gajah Mada diproyeksikan melebihi kapasitas aman."}
+            : "Aliran di Gajah Mada diperkirakan melebihi kapasitas aman."}
         </p>
       </div>
       <button type="button" className={s.primary} onClick={onStart} disabled={disabled}>
-        Susun rencana <ArrowRight size={18} />
+        Susun rencana AI <ArrowRight size={18} />
       </button>
     </section>
   );
@@ -327,16 +334,16 @@ export function Info() {
   return (
     <div className={s.guide}>
       <p>
-        Prototipe ini memakai skenario hujan di hulu. Seluruh nilai, jalur dan bukaan merupakan data
-        simulasi lokal.
+        Anda berperan sebagai koordinator. Hujan di hulu bisa membuat saluran Gajah Mada meluap.
+        Tugas Anda adalah meninjau pembagian air untuk sawah dan kawasan hilir.
       </p>
       <h3>
         <MapPin size={18} />
         Pilih lokasi dan jam
       </h3>
       <p>
-        Pilih saluran atau temuku pada peta atau daftar jaringan. Geser grafik atau gunakan tombol
-        panah untuk meninjau setiap jam WITA.
+        Pilih saluran atau temuku (pintu pembagi air) di peta. Geser grafik ke pukul 16.00 WITA
+        untuk melihat puncak hujan dalam simulasi.
       </p>
       <h3>
         <Waves size={18} />
@@ -351,8 +358,9 @@ export function Info() {
         Tinjau keputusan
       </h3>
       <p>
-        Susun rencana untuk membuka contoh usulan tanpa menjalankan agen atau solver. Sesudah
-        disetujui, jadwal masih menunggu konfirmasi kesiapan.
+        Tekan <strong>Susun rencana AI</strong> untuk melihat contoh kerja agen, lalu{" "}
+        <strong>Tinjau draf</strong>. Bandingkan jadwal awal dengan usulan di peta. Anda bisa
+        mengubah atau menolak draf. Setelah disetujui, jadwal masih menunggu konfirmasi petugas.
       </p>
       <h3>
         <Landmark size={18} />

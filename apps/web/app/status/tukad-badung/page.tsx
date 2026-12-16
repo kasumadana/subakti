@@ -12,7 +12,9 @@ export default function PublicPreview() {
   return (
     <div className={styles.page}>
       <header>
-        <Wordmark />
+        <Link href="/" aria-label="Beranda Subakti">
+          <Wordmark />
+        </Link>
         <Link href="/command-center">
           <ArrowLeft size={16} /> Pusat kendali
         </Link>

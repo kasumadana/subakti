@@ -1,5 +1,11 @@
-import { redirect } from "next/navigation";
+import "@fontsource-variable/newsreader/standard.css";
+import "@fontsource-variable/newsreader/standard-italic.css";
+import { Landing } from "@/features/landing/Landing";
+import { loadDemoPreview } from "@/services/mock";
 
-export default function Home() {
-  redirect("/command-center");
+export const metadata = { title: "Tata air Subak dan kawasan hilir" };
+
+export default async function Home() {
+  const preview = await loadDemoPreview();
+  return <Landing {...preview} />;
 }
