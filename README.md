@@ -6,14 +6,13 @@ skematik, linimasa, dan alur keputusan berbasis data simulasi.
 
 ## Memulai frontend
 
-Gunakan Node.js 22 dan pnpm. Dari `apps/web`, jalankan `pnpm install --frozen-lockfile`
+Gunakan Node.js 24 LTS (min. 20.9+) dan pnpm. Dari `apps/web`, jalankan `pnpm install --frozen-lockfile`
 dan `pnpm dev`. Panduan alur, batas simulasi, dan pengujian tersedia di
 [README frontend](./apps/web/README.md).
 
 Instalasi dependensi pengembangan di `apps/web` juga mengaktifkan Husky
 untuk repositori ini. Setiap commit menjalankan Prettier pada berkas yang
-masuk staging, lalu pemeriksaan tipe dan tes unit frontend. Gunakan Node.js
-22.14+ dan pnpm. Jika pemeriksaan gagal, perbaiki masalah yang dilaporkan,
+masuk staging, lalu pemeriksaan tipe dan tes unit frontend. Gunakan Node.js 24 LTS (min. 20.9+) dan pnpm. Jika pemeriksaan gagal, perbaiki masalah yang dilaporkan,
 periksa `git diff --cached`, lalu ulangi commit.
 
 ## Bekerja bersama

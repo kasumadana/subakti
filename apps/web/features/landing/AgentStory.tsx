@@ -13,7 +13,7 @@ const phases = [
   ],
   [
     "Agen menyiapkan usulan",
-    "Agen meminta alat optimasi menyusun jadwal pintu air sesuai kebutuhan sawah dan kapasitas hilir. Alat lain memeriksa hasilnya.",
+    "Agen meminta alat optimasi menyusun jadwal pintu air sesuai kebutuhan sawah di zona hulu/penyangga (bila ada pada koridor) dan kapasitas saluran hilir perkotaan. Alat lain memeriksa hasilnya.",
   ],
   [
     "Koordinator memutuskan",

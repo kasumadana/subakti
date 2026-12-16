@@ -4,7 +4,7 @@
 
 ## Yang dapat dijalankan sekarang
 
-`apps/web` menjalankan Next.js App Router dan TypeScript. Rute mengambil model tampilan dari `domain` dan `services`. Skenario `fixtures/hujan-hulu.ts` menentukan angka awal dan usulan. `services/mock.ts` menggerakkan simulasi. `services/http.ts` baru menyediakan pembacaan lewat fungsi permintaan dan penerjemah respons. `services/public-preview.ts` memakai penyimpanan lokal. Periksa [perbedaan versi](qa/BASELINE.md).
+`apps/web` menjalankan Next.js App Router dan TypeScript dengan **CSS Modules dan CSS Variables (`styles/tokens.css`), bukan Tailwind CSS**. Rute mengambil model tampilan dari `domain` dan `services`. Skenario `fixtures/hujan-hulu.ts` menentukan angka awal dan usulan. `services/mock.ts` menggerakkan simulasi. `services/http.ts` baru menyediakan pembacaan lewat fungsi permintaan dan penerjemah respons. `services/public-preview.ts` memakai penyimpanan lokal. Periksa [perbedaan versi](qa/BASELINE.md).
 
 ## Topologi target
 

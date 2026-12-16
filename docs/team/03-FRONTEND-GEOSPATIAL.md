@@ -33,7 +33,7 @@
 
 ## Menjalankan frontend
 
-Dari root pada lingkungan dengan Node.js 22 dan pnpm, gunakan terminal pertama berikut.
+Dari root pada lingkungan dengan Node.js 24 LTS (min. 20.9+) dan pnpm, gunakan terminal pertama berikut.
 
 ```sh
 cd apps/web

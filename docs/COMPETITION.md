@@ -37,7 +37,7 @@ Panitia mengizinkan QR ke pratinjau video, repositori atau situs. Subakti menarg
 ### Struktur proposal
 
 1. **A. Sampul** sesuai templat.
-2. **B. Latar belakang** dengan satu pelanggan utama, masalah ekonomi digital, data dan bukti lapangan serta ruang lingkup.
+2. **B. Latar belakang** dengan satu pelanggan utama, positioning lintas koridor agro-urban dan perkotaan (_topology-agnostic_, `parcels` opsional `0..N`), skenario contoh validasi awal Koridor Tukad Badung – Gajah Mada (banjir 10 Sep 2025; menegaskan kawasan niaga Gajah Mada–Pasar Badung tidak memiliki persawahan, sedangkan Subak/P3A berada di zona hulu/penyangga), masalah ekonomi digital, data dan bukti lapangan serta ruang lingkup.
 3. **C. Solusi** berisi bentuk produk, 3–5 fitur utama, pembanding serta tanggung jawab agen dan manusia.
 4. **D. Rancangan teknis** dengan arsitektur, alur pengguna dan agen, model, alat, API, versi teknologi dan dependensi yang benar-benar dipakai.
 5. **E. Rencana pengerjaan** berisi pembagian kerja dan waktu pelaksanaan.
@@ -89,7 +89,7 @@ Sesuaikan narasi dengan durasi aktual tanpa memotong percobaan gagal. Rekam ulan
 
 ## Orisinalitas dan peran anggota
 
-Halaman 11–13 dan 19–20 mengatur tanggung jawab tim, bantuan AI, aset, data pribadi dan orisinalitas. Deklarasikan bantuan AI sesuai penggunaan aktual pada surat. Pisahkan alat bantu pengembangan dari agen yang dipakai produk. Catat karya sebelumnya bila ada, bagian yang diadaptasi dan pengembangan agen selama kompetisi. Karya yang pernah menang tidak memenuhi ketentuan. Cantumkan semua sumber, data, pustaka dan aset. Gunakan materi yang berhak dipakai. Jika ragu tentang cakupan bantuan AI, ketua meminta penjelasan panitia dan tidak menyembunyikan penggunaan.
+Halaman 11–13 dan 19–20 mengatur tanggung jawab tim, bantuan AI, aset, data pribadi dan orisinalitas. Deklarasikan bantuan AI sesuai penggunaan aktual pada surat, termasuk penggunaan AI generatif untuk ilustrasi `apps/web/features/landing/subak.webp` (juga dicantumkan pada Pitch Deck). Pisahkan alat bantu pengembangan dari agen yang dipakai produk. Catat karya sebelumnya bila ada, bagian yang diadaptasi dan pengembangan agen selama kompetisi. Karya yang pernah menang tidak memenuhi ketentuan. Cantumkan semua sumber, data, pustaka dan aset. Gunakan materi yang berhak dipakai. Jika ragu tentang cakupan bantuan AI, ketua meminta penjelasan panitia dan tidak menyembunyikan penggunaan.
 
 Anggota tim sendiri bertanggung jawab atas pekerjaan inti dan harus menguasai kode. Hindari menyerahkan materi dari pihak luar sebagai hasil tim. Materi yang mengandung data pribadi harus mengikuti persetujuan tertulis sesuai panduan. Jangan mempublikasikan dokumen peserta atau catatan mentah wawancara.
 

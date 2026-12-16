@@ -6,7 +6,9 @@
 
 ## Masalah yang ditangani
 
-Pengguna utama adalah **koordinator tata air** yang harus mempertimbangkan dua kebutuhan pada jam yang sama. Sawah memerlukan pembagian air sesuai fase tanam. Saluran di kawasan perdagangan memiliki batas aliran. Ketika prakiraan berubah atau sebuah pintu terhambat, keputusan lama perlu diperiksa lagi. Hubungan antarjaringan dan kewenangan lintas wilayah pada kasus Denpasar masih perlu validasi.
+Subakti adalah **platform orkestrasi tata air lintas koridor agro-urban dan perkotaan** (_topology-agnostic_, dapat dikonfigurasi untuk berbagai DAS di Bali dan Indonesia). **Koridor Tukad Badung – Gajah Mada, Denpasar** adalah salah satu skenario contoh validasi awal (_illustrative reference scenario_) berdasarkan kejadian banjir 10 September 2025, bukan batasan cakupan aplikasi.
+
+Pengguna utama adalah **koordinator tata air** yang harus menyeimbangkan kebutuhan aliran pada jam yang sama: kebutuhan sawah Subak/P3A di zona hulu atau penyangga DAS (bila koridor memiliki entitas petak/`parcels` yang bersifat opsional `0..N`) dan batas kapasitas saluran di kawasan perdagangan hilir. Kawasan niaga pusat kota Jalan Gajah Mada dan Pasar Badung tidak memiliki area persawahan. Ketika prakiraan berubah atau sebuah pintu terhambat, keputusan lama perlu diperiksa lagi. Hubungan antarjaringan dan kewenangan lintas wilayah pada kasus Denpasar masih perlu validasi.
 
 Banjir di Pasar Badung dan kawasan Gajah Mada pada 10 September 2025 terdokumentasi oleh [Pemprov Bali](https://www.baliprov.go.id/web/gubernur-koster-pimpin-langsung-proses-penyedotan-air-di-basement-pasar-badung-pastikan-keselamatan-warga/). Kajian [Rizqi dan Tambunan](https://doi.org/10.22146/mgi.112284) membahas cuaca, penggunaan lahan dan respons DAS. Keduanya tidak menetapkan bahwa tindakan pada satu temuku mengendalikan banjir kota.
 
@@ -43,6 +45,6 @@ Peran Pekaseh dalam skenario adalah model kerja. Kewenangan terhadap drainase pe
 
 ## Batas MVP
 
-Satu koridor studi, 24 slot satu jam, otorisasi manusia, simulasi penjaga terisolasi, tiga skenario krisis, halaman publik, dan seluruh [F01–F12](02-SRS.md). Tidak ada aktuator, sensor fisik, SMS/WhatsApp, transaksi, asuransi, perluasan lintas kabupaten atau simulasi hidrodinamika 3D. Sistem tidak memberikan peringatan bencana resmi.
+Arsitektur _multi-corridor_ yang _topology-agnostic_ (mendukung koridor agro-urban maupun drainase perkotaan murni dengan `parcels` opsional `0..N`), dengan skenario rujukan awal Koridor Tukad Badung – Gajah Mada, 24 slot satu jam, otorisasi manusia, simulasi penjaga terisolasi, tiga skenario krisis, halaman publik, dan seluruh [F01–F12](02-SRS.md). Tidak ada aktuator, sensor fisik, SMS/WhatsApp, transaksi, asuransi, atau simulasi hidrodinamika 3D. Sistem tidak memberikan peringatan bencana resmi.
 
 Pembeda yang perlu didemonstrasikan adalah kemampuan meninjau ulang **keputusan yang berubah**. Bandingkan dengan praktik koordinasi yang benar-benar ditemukan A4 dan pola alat yang dirujuk di [daftar sumber](research/REFERENCES.md). Hindari klaim keunggulan mutlak tanpa pengujian.

@@ -2,9 +2,9 @@
 
 **16 Desember 2026 · MVP v1.0 · Empat anggota**
 
-Studi kasus Tukad Badung dan kawasan perdagangan Gajah Mada, Denpasar. Waktu aplikasi WITA. Jadwal panitia WIB.
+Subakti adalah **platform orkestrasi tata air lintas koridor agro-urban dan perkotaan** (_topology-agnostic_, dapat dikonfigurasi untuk berbagai DAS di Bali dan Indonesia). **Koridor Tukad Badung – Gajah Mada, Denpasar** merupakan salah satu skenario contoh validasi awal (_illustrative reference scenario_) berdasarkan kejadian banjir 10 September 2025, bukan batasan cakupan aplikasi. Kawasan niaga pusat kota Jalan Gajah Mada dan Pasar Badung tidak memiliki area persawahan; lahan pertanian Subak/P3A berada di zona hulu atau penyangga DAS, dan entitas petak (`parcels`) bersifat opsional (`0..N`) per koridor sehingga sistem mendukung baik koridor agro-urban maupun drainase perkotaan murni. Waktu aplikasi WITA. Jadwal panitia WIB.
 
-Subakti membantu koordinator tata air menilai kebutuhan sawah dan beban saluran hilir dalam satu keputusan. Agen mengatur pekerjaan, solver mengusulkan jadwal, validator memeriksa, koordinator memutuskan dan petugas mengonfirmasi kesiapan. Aplikasi tidak menggerakkan pintu air.
+Subakti membantu koordinator tata air menilai kebutuhan sawah (bila ada pada koridor) dan beban saluran hilir dalam satu keputusan. Agen mengatur pekerjaan, solver mengusulkan jadwal, validator memeriksa, koordinator memutuskan dan petugas mengonfirmasi kesiapan. Aplikasi tidak menggerakkan pintu air.
 
 ## Mulai dalam 15 menit
 

@@ -2,7 +2,15 @@
 
 [Indeks](../00-README.md) · [Panduan A4](../team/04-PRODUCT-RESEARCH.md) · [Referensi](REFERENCES.md) · [Alur](../07-UX-FLOW.md)
 
-**Rencana wawancara, belum ada hasil yang dimasukkan.** A4 memimpin, A3 mencatat kesulitan pemakaian, A1/A2 meninjau temuan yang berpengaruh pada data atau kewenangan.
+**Fokus validasi empiris:** kurasi bukti resmi banjir Denpasar 10 September 2025 (rilis Pemprov Bali, Dinas PUPRKIM Provinsi Bali, dan berita ANTARA) ditambah panduan observasi ringan kawasan Pasar Badung – Jalan Gajah Mada. Tim tidak mengarang wawancara formal jika narasumber otoritas belum tersedia; wawancara formal bersifat opsional/pelengkap bila ada kesediaan berizin. A4 memimpin kurasi, A3 mencatat kesulitan pemakaian saat uji tugas, A1/A2 meninjau temuan yang berpengaruh pada data atau kewenangan.
+
+## Bukti empiris resmi yang dikurasi (banjir Denpasar, 10 September 2025)
+
+1. **Pemerintah Provinsi Bali** — dokumentasi penanganan genangan melalui penyedotan air di kawasan Pasar Badung dan Jalan Gajah Mada.
+2. **Dinas PUPRKIM Provinsi Bali** — catatan curah hujan harian di Pos Ubung melonjak dari 41 mm (9 Sep) menjadi 242 mm (10 Sep 2025), disertai laporan luapan Tukad Badung di Jalan Hasanudin.
+3. **ANTARA Bali (18 September 2025)** — penyaluran bantuan pemulihan awal lebih dari Rp2,7 miliar kepada 373 pedagang Pasar Badung dan Pasar Kumbasari.
+
+> **Catatan akurasi geografis:** Kawasan niaga pusat kota Jalan Gajah Mada dan Pasar Badung tidak memiliki area persawahan; lahan pertanian Subak/P3A berada di zona hulu atau penyangga DAS. Skenario Tukad Badung – Gajah Mada dipakai sebagai _illustrative reference scenario_ lintas zona hulu–hilir.
 
 ## Hipotesis dan konsekuensinya
 
@@ -15,9 +23,9 @@
 | H05 | Waktu dan status koridor membantu aktivitas perdagangan                 | Keputusan membuka toko, memindahkan barang atau pengiriman serta sumber tepercaya | Batasi janji publik pada informasi yang benar-benar berguna                    |
 | H06 | Pengguna baru mengerti alur tanpa penjelasan panjang                    | Observasi tugas mandiri, kesalahan arti persentase dan kapan final                | A3 merevisi bahasa dan urutan tindakan, kemudian uji ulang                     |
 
-## Sebelum wawancara
+## Panduan observasi ringan kawasan & wawancara opsional
 
-Target internal awal satu pengurus Subak dan satu sampai dua pedagang Gajah Mada. Tambahkan penjaga pintu dan pengelola drainase bila memungkinkan. Sampel kecil bersifat eksploratif. Jangan menganggapnya mewakili seluruh Bali.
+Target utama adalah observasi ringan kawasan niaga Pasar Badung – Jalan Gajah Mada (akses saluran drainase, titik rawan genangan, dan pola aktivitas toko). Wawancara singkat dengan pelaku usaha/pedagang atau pengurus Subak/petugas pintu air bersifat pelengkap bila narasumber bersedia dan berizin. Sampel kecil bersifat eksploratif. Jangan menganggapnya mewakili seluruh Bali.
 
 Contoh pembuka yang dapat diadaptasi oleh tim.
 

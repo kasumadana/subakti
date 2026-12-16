@@ -86,8 +86,9 @@ export function Landing({
                 <em>hingga kota.</em>
               </h1>
               <p>
-                Subakti membantu koordinator Subak menyusun jadwal pembagian air bersama agen AI,
-                sambil memantau risiko luapan di kawasan hilir.
+                Platform orkestrasi tata air lintas koridor agro-urban dan perkotaan yang membantu
+                koordinator menyusun jadwal pintu air bersama agen AI, sambil memantau risiko luapan
+                di kawasan hilir.
               </p>
               <div className={s.actions}>
                 <a className={s.primary} href="#peta">
@@ -125,15 +126,20 @@ export function Landing({
               ))}
             </figure>
           </div>
-          <div className={s.caption}>Ilustrasi jaringan air di Bali · Data simulasi</div>
+          <div className={s.caption}>
+            Ilustrasi AI generatif jaringan air di Bali · Data simulasi
+          </div>
         </div>
       </section>
 
       <section id="peta" className={s.atlas}>
         <div className={s.frame}>
           <div className={s.mapHeading}>
-            <h2>Aliran Tukad Badung</h2>
-            <p>Pilih titik di peta, lalu geser penanda waktu.</p>
+            <h2>Aliran Tukad Badung · Skenario Contoh</h2>
+            <p>
+              Pilih titik di peta, lalu geser penanda waktu. Sawah berada di zona hulu/penyangga,
+              sedangkan kawasan niaga Gajah Mada di hilir tidak memiliki persawahan.
+            </p>
           </div>
           <div className={s.explorer}>
             <CorridorMap
@@ -189,7 +195,7 @@ export function Landing({
             <a href={report}>
               Banjir Pasar Badung dan Gajah Mada, 10 September 2025 <ArrowUpRight size={15} />
             </a>{" "}
-            · Simulasi ini memakai skenario terpisah.
+            · Skenario contoh validasi awal lintas koridor (data simulasi terpisah).
           </p>
         </div>
       </section>
