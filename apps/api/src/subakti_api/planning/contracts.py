@@ -53,7 +53,17 @@ class DraftWriterPort(Protocol):
     """
 
     def create_draft(self, submission: DraftSubmission) -> DraftReceipt:
-        """Menyimpan draf secara idempoten berdasarkan `(run_id, draft_key)`."""
+        """Menyimpan draf secara sinkron dan idempoten berdasarkan `(run_id, draft_key)`.
+
+        Aturan implementasi A2 (disepakati A1 + A2):
+        - Antarmuka bersifat sinkron (solver OR-Tools memblokir; graf menjalankannya di thread).
+        - Implementasi A2 menghitung ulang `candidate_hash` kanonis dari `allocations`
+          terurut `(kind, gate_id, slot_start, opening_pct, is_locked)` dan menolak bila beda.
+        - Bila `(run_id, draft_key)` sudah ada dengan `candidate_hash` identik, kembalikan
+          `DraftReceipt(..., deduplicated=True)`.
+        - Bila `(run_id, draft_key)` sudah ada dengan `candidate_hash` berbeda, WAJIB
+          melempar galat `IDEMPOTENCY_PAYLOAD_MISMATCH` (bukan `deduplicated=True`).
+        """
         ...
 
 

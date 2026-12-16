@@ -285,7 +285,7 @@ def seed_demo_hujan_hulu(conn: Connection) -> None:
                 public_payload_projection_json
             )
             VALUES (
-                'pub-demo-tukad-badung-baseline', :corridor_id, 'DEMO', '',
+                'pub-demo-tukad-badung-baseline', :corridor_id, 'DEMO', 'demo-baseline',
                 'PUBLISHED', NULL, '2026-12-15T14:00:00+08:00',
                 CAST(:payload AS jsonb)
             )

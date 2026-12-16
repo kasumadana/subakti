@@ -124,9 +124,10 @@ def test_rejects_duplicate_draft_and_invalid_revision_approval(db_engine) -> Non
         conn.execute(
             text(
                 "INSERT INTO agent_runs "
-                "(id, corridor_id, mode, trigger_type, input_snapshot_id, status, "
-                "tool_calls, solver_attempts) "
-                "VALUES ('run-q15', :cid, 'DEMO', 'COMMAND', 'snap-1', 'AWAITING_DECISION', 7, 1) "
+                "(id, corridor_id, mode, isolation_session_id, trigger_type, input_snapshot_id, "
+                "status, tool_calls, solver_attempts) "
+                "VALUES ('run-q15', :cid, 'DEMO', 'demo-test-1', 'COMMAND', 'snap-1', "
+                "'AWAITING_DECISION', 7, 1) "
                 "ON CONFLICT DO NOTHING"
             ),
             {"cid": CORRIDOR_ID},
@@ -135,8 +136,8 @@ def test_rejects_duplicate_draft_and_invalid_revision_approval(db_engine) -> Non
             text(
                 "INSERT INTO schedule_versions "
                 "(id, corridor_id, run_id, draft_key, version_number, current_revision, "
-                "mode, status) "
-                "VALUES ('ver-1', :cid, 'run-q15', 'dk-1', 1, 1, 'DEMO', 'DRAFT') "
+                "mode, isolation_session_id, status) "
+                "VALUES ('ver-1', :cid, 'run-q15', 'dk-1', 1, 1, 'DEMO', 'demo-test-1', 'DRAFT') "
                 "ON CONFLICT DO NOTHING"
             ),
             {"cid": CORRIDOR_ID},
@@ -158,8 +159,9 @@ def test_rejects_duplicate_draft_and_invalid_revision_approval(db_engine) -> Non
                 text(
                     "INSERT INTO schedule_versions "
                     "(id, corridor_id, run_id, draft_key, version_number, current_revision, "
-                    "mode, status) "
-                    "VALUES ('ver-dup', :cid, 'run-q15', 'dk-1', 2, 1, 'DEMO', 'DRAFT')"
+                    "mode, isolation_session_id, status) "
+                    "VALUES ('ver-dup', :cid, 'run-q15', 'dk-1', 2, 1, 'DEMO', 'demo-test-1', "
+                    "'DRAFT')"
                 ),
                 {"cid": CORRIDOR_ID},
             )
@@ -184,9 +186,9 @@ def test_audit_events_is_append_only(db_engine) -> None:
         conn.execute(
             text(
                 "INSERT INTO audit_events "
-                "(id, corridor_id, mode, actor_role, action, target_type, target_id, "
-                "outcome, correlation_id) "
-                "VALUES ('aud-1', :cid, 'DEMO', 'COORDINATOR', 'TEST_ACTION', "
+                "(id, corridor_id, mode, isolation_session_id, actor_role, action, target_type, "
+                "target_id, outcome, correlation_id) "
+                "VALUES ('aud-1', :cid, 'DEMO', 'demo-test-1', 'COORDINATOR', 'TEST_ACTION', "
                 "'CORRIDOR', :cid, 'SUCCESS', 'corr-1') "
                 "ON CONFLICT DO NOTHING"
             ),
@@ -234,3 +236,83 @@ def test_sandbox_reset_does_not_affect_operational_publication(db_engine) -> Non
             {"cid": CORRIDOR_ID},
         ).scalar_one()
         assert ops == "1"
+
+
+def test_isolation_session_mode_check_enforced(db_engine) -> None:
+    # DEMO without isolation_session_id rejected
+    with pytest.raises(IntegrityError):
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO agent_runs "
+                    "(id, corridor_id, mode, isolation_session_id, trigger_type, "
+                    "input_snapshot_id, status) "
+                    "VALUES ('run-bad-demo', :cid, 'DEMO', '', 'COMMAND', 'snap-x', 'QUEUED')"
+                ),
+                {"cid": CORRIDOR_ID},
+            )
+
+    # OPERATIONAL with non-empty isolation_session_id rejected
+    with pytest.raises(IntegrityError):
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO agent_runs "
+                    "(id, corridor_id, mode, isolation_session_id, trigger_type, "
+                    "input_snapshot_id, status) "
+                    "VALUES ('run-bad-ops', :cid, 'OPERATIONAL', 'unexpected', "
+                    "'COMMAND', 'snap-x', 'QUEUED')"
+                ),
+                {"cid": CORRIDOR_ID},
+            )
+
+
+def test_schedule_revisions_immutable_and_stale_approval_rejected(db_engine) -> None:
+    # 1. UPDATE on schedule_revisions must be rejected by trigger
+    with pytest.raises((InternalError, ProgrammingError)):
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE schedule_revisions "
+                    "SET validation_status = 'VALID' "
+                    "WHERE version_id = 'ver-1' AND revision = 1"
+                )
+            )
+
+    # 2. Approving stale revision (approved_revision != current_revision) rejected (Kasus D)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO schedule_versions "
+                "(id, corridor_id, run_id, draft_key, version_number, current_revision, "
+                "mode, isolation_session_id, status) "
+                "VALUES ('ver-stale', :cid, 'run-q15', 'dk-stale', 3, 2, 'DEMO', "
+                "'demo-test-1', 'DRAFT') "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"cid": CORRIDOR_ID},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO schedule_revisions "
+                "(version_id, revision, input_snapshot_hash, solver_status, candidate_hash, "
+                "validation_status, validator_version) "
+                "VALUES "
+                "('ver-stale', 1, 'sha256:in', 'OPTIMAL', 'sha256:rev1', 'VALID', 'v1'), "
+                "('ver-stale', 2, 'sha256:in', 'OPTIMAL', 'sha256:rev2', 'VALID', 'v1') "
+                "ON CONFLICT DO NOTHING"
+            )
+        )
+
+    with pytest.raises((InternalError, ProgrammingError, IntegrityError)):
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE schedule_versions "
+                    "SET status = 'APPROVED_PENDING_READINESS', "
+                    "approved_revision = 1, "
+                    "approved_candidate_hash = 'sha256:rev1', "
+                    "approved_by = 'usr-coord-1' "
+                    "WHERE id = 'ver-stale'"
+                )
+            )
