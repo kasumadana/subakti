@@ -1,0 +1,4 @@
+export PATH="$PWD/apps/web/node_modules/.bin:$PATH"
+lint-staged
+pnpm --dir apps/web run typecheck
+pnpm --dir apps/web run test
