@@ -7,10 +7,16 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://subakti@127.0.0.1:54329/subakti_dev"
     cors_allowed_origins: str = "http://localhost:3000"
+    auth_cookie_name: str = "subakti_session"
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = "lax"
+    auth_session_ttl_minutes: int = 480
     demo_login_enabled: bool = True
     open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 
 settings = Settings()

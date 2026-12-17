@@ -1,3 +1,4 @@
 {
-  "*": "prettier --ignore-unknown --write"
+  "*": "prettier --ignore-unknown --write",
+  "apps/api/**/*.py": "uv --project apps/api run ruff check --fix"
 }

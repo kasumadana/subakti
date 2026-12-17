@@ -17,6 +17,7 @@ import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 
+from subakti_api.auth.security import hash_password
 from subakti_api.config import settings
 
 CORRIDOR_ID = "cor-tukad-badung"
@@ -49,6 +50,42 @@ PARCELS = [
 CLUSTERS = [
     ("CL-01", "Pertokoan Gajah Mada", "hilir", 80),
     ("CL-02", "Pasar Badung", "hilir", 60),
+]
+
+# 2 demo coordinators + 2 demo gatekeepers with distinct assigned gates (per 09-TEST-PLAN.md Q01)
+DEMO_USERS = [
+    (
+        "usr-demo-coord-1",
+        "coord-demo-1",
+        "Koordinator Demo 1",
+        "COORDINATOR",
+        [CORRIDOR_ID],
+        None,
+    ),
+    (
+        "usr-demo-coord-2",
+        "coord-demo-2",
+        "Koordinator Demo 2",
+        "COORDINATOR",
+        [CORRIDOR_ID],
+        None,
+    ),
+    (
+        "usr-demo-gate-t01",
+        "gate-t01-demo",
+        "Penjaga Pintu T-01 (Sembung)",
+        "GATEKEEPER",
+        [CORRIDOR_ID],
+        "T-01",
+    ),
+    (
+        "usr-demo-gate-t04",
+        "gate-t04-demo",
+        "Penjaga Pintu T-04 (Gajah Mada)",
+        "GATEKEEPER",
+        [CORRIDOR_ID],
+        "T-04",
+    ),
 ]
 
 BASELINE_PUBLIC_PROJECTION = {
@@ -248,7 +285,7 @@ def seed_demo_hujan_hulu(conn: Connection) -> None:
                 public_payload_projection_json
             )
             VALUES (
-                'pub-demo-tukad-badung-baseline', :corridor_id, 'DEMO', '',
+                'pub-demo-tukad-badung-baseline', :corridor_id, 'DEMO', 'demo-baseline',
                 'PUBLISHED', NULL, '2026-12-15T14:00:00+08:00',
                 CAST(:payload AS jsonb)
             )
@@ -262,6 +299,47 @@ def seed_demo_hujan_hulu(conn: Connection) -> None:
             "payload": json.dumps(BASELINE_PUBLIC_PROJECTION),
         },
     )
+
+    demo_password = os.getenv("SUBAKTI_DEMO_PASSWORD")
+    password_hash = (
+        hash_password(demo_password, salt_hex="0123456789abcdef0123456789abcdef")
+        if demo_password
+        else None
+    )
+
+    for user_id, username, display_name, role, corridors, gate_id in DEMO_USERS:
+        conn.execute(
+            text(
+                """
+                INSERT INTO users (
+                    id, username, display_name, role, allowed_corridor_ids,
+                    assigned_gate_id, password_hash, is_demo, is_active
+                )
+                VALUES (
+                    :id, :username, :display_name, :role, :corridors,
+                    :gate_id, :password_hash, true, true
+                )
+                ON CONFLICT (id) DO UPDATE
+                   SET username = EXCLUDED.username,
+                       display_name = EXCLUDED.display_name,
+                       role = EXCLUDED.role,
+                       allowed_corridor_ids = EXCLUDED.allowed_corridor_ids,
+                       assigned_gate_id = EXCLUDED.assigned_gate_id,
+                       password_hash = EXCLUDED.password_hash,
+                       is_active = true
+                 WHERE users.is_demo = true
+                """
+            ),
+            {
+                "id": user_id,
+                "username": username,
+                "display_name": display_name,
+                "role": role,
+                "corridors": corridors,
+                "gate_id": gate_id,
+                "password_hash": password_hash,
+            },
+        )
 
 
 def main() -> None:
