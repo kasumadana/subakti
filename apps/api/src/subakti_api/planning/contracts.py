@@ -1,76 +1,283 @@
-"""Port (Protocol) murni batas layanan antara A1 (planning) dan A2 (backend/services).
+"""Tipe data murni modul perencanaan: snapshot beku masukan dan kandidat keluaran.
 
-Modul ini sengaja tidak mengimpor FastAPI, SQLAlchemy, psycopg, router, auth, atau config.
-A2 menyuntikkan implementasi konkretnya dari lapisan `subakti_api.services`.
+Semua besaran bilangan bulat dalam skala tetap dan satuan model yang dinyatakan snapshot
+(`unit_basis`). Nilai kosong selalu `Measured(value=None, missing_reason=...)`, tidak pernah 0.
 """
 
-from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Literal, Self
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, model_validator
+from pydantic.alias_generators import to_camel
+
+AllocationKind = Literal["ACTUAL", "BASELINE", "PROPOSED", "APPROVED"]
+
+ViolationCode = Literal[
+    "CAPACITY_EXCEEDED",
+    "GRID_VIOLATION",
+    "RANGE_VIOLATION",
+    "LOCK_VIOLATION",
+    "BLOCKED_GATE_VIOLATION",
+    "ACTUAL_OFF_GRID",
+    "DEMAND_UNMET",
+    "DEMAND_EXCEEDS_CAP",
+    "MISSING_ALLOCATION",
+    "DUPLICATE_ALLOCATION",
+    "UNEXPECTED_ALLOCATION",
+    "INSUFFICIENT_DATA",
+    "INVALID_CAPACITY",
+    "MODEL_INVALID",
+]
 
 
-@dataclass(frozen=True, slots=True)
-class DraftSubmission:
-    """Kandidat draf yang telah diperiksa validator independen untuk disimpan A2."""
-
-    run_id: str
-    draft_key: str
-    input_snapshot_hash: str
-    solver_status: str
-    candidate_hash: str
-    validation_status: str
-    validator_version: str
-    metric_definition_version: str
-    baseline_ref: str
-    allocations: tuple[dict[str, Any], ...]
-    violations: tuple[dict[str, Any], ...]
-    impact_metrics: dict[str, Any] | None
+class _Frozen(BaseModel):
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        alias_generator=to_camel,
+        populate_by_name=True,
+    )
 
 
-@dataclass(frozen=True, slots=True)
-class DraftReceipt:
-    """Tanda terima penyimpanan draf dari A2."""
+class Measured(_Frozen):
+    """Nilai terukur atau kosong beralasan. `value=None` bukan 0 dan bukan tak terbatas."""
 
-    version_id: str
-    revision: int
-    deduplicated: bool
+    value: int | None = None
+    missing_reason: str | None = None
 
-
-@runtime_checkable
-class SnapshotReaderPort(Protocol):
-    """Port baca-saja untuk mengambil frozen snapshot koridor dari A2."""
-
-    def get_frozen_snapshot(self, *, corridor_id: str, snapshot_id: str) -> dict[str, Any]:
-        """Mengembalikan snapshot beku bertipe dict/JSON yang siap diproses solver."""
-        ...
+    @model_validator(mode="after")
+    def _null_iff_reason(self) -> Self:
+        if (self.value is None) == (self.missing_reason is None):
+            raise ValueError("value kosong wajib missing_reason, dan sebaliknya")
+        return self
 
 
-@runtime_checkable
-class DraftWriterPort(Protocol):
-    """Port tulis terbatas milik agen.
+class Zone(_Frozen):
+    id: str
+    capacity: Measured
+    base_flow: tuple[Measured, ...]
 
-    Sesuai D01 & 05-AI-SPEC.md: port ini HANYA menyediakan `create_draft`.
-    Tidak ada metode `approve`, `finalize`, atau `publish` yang boleh dipanggil agen.
+
+class Gate(_Frozen):
+    id: str
+    zone_id: str
+    max_discharge: Measured
+
+
+class GateSlotState(_Frozen):
+    """Status pintu pada satu slot: aktual hasil observasi, hambatan dan kunci koordinator."""
+
+    gate_id: str
+    slot_index: int
+    actual_opening: int | None = None
+    blocked: bool = False
+    lock: int | None = None
+    baseline_opening: int | None = None
+
+
+class Parcel(_Frozen):
+    """Petak yang menerima seluruh rilis `gate_id` (asumsi MVP, tanpa kehilangan dan tanpa tunda).
+
+    `demand_max` per slot: `None` berarti tidak ada batas atas yang dinyatakan (bukan data hilang).
     """
 
-    def create_draft(self, submission: DraftSubmission) -> DraftReceipt:
-        """Menyimpan draf secara sinkron dan idempoten berdasarkan `(run_id, draft_key)`.
-
-        Aturan implementasi A2 (disepakati A1 + A2):
-        - Antarmuka bersifat sinkron (solver OR-Tools memblokir; graf menjalankannya di thread).
-        - Implementasi A2 menghitung ulang `candidate_hash` kanonis dari `allocations`
-          terurut `(kind, gate_id, slot_start, opening_pct, is_locked)` dan menolak bila beda.
-        - Bila `(run_id, draft_key)` sudah ada dengan `candidate_hash` identik, kembalikan
-          `DraftReceipt(..., deduplicated=True)`.
-        - Bila `(run_id, draft_key)` sudah ada dengan `candidate_hash` berbeda, WAJIB
-          melempar galat `IDEMPOTENCY_PAYLOAD_MISMATCH` (bukan `deduplicated=True`).
-        """
-        ...
+    id: str
+    gate_id: str
+    demand_min: tuple[Measured, ...]
+    demand_max: tuple[int | None, ...]
 
 
-@runtime_checkable
-class CheckpointerPort(Protocol):
-    """Port persistensi titik jeda graf agen (disuntikkan A2, skema terpisah `langgraph`)."""
+class Cluster(_Frozen):
+    """Klaster usaha di hilir. `unit_ids=None` berarti hanya agregat yang diketahui."""
 
-    def get_checkpointer(self) -> Any:
-        """Mengembalikan instance checkpointer siap pakai untuk graf LangGraph."""
-        ...
+    id: str
+    zone_id: str
+    unit_ids: tuple[str, ...] | None = None
+
+
+class FrozenSnapshot(_Frozen):
+    snapshot_id: str
+    unit_basis: Literal["SYNTHETIC_MODEL"] = "SYNTHETIC_MODEL"
+    slot_starts: tuple[AwareDatetime, ...]
+    zones: tuple[Zone, ...]
+    gates: tuple[Gate, ...]
+    gate_states: tuple[GateSlotState, ...]
+    parcels: tuple[Parcel, ...] = ()
+    clusters: tuple[Cluster, ...] = ()
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        n = len(self.slot_starts)
+        zone_ids = {z.id for z in self.zones}
+        gate_ids = {g.id for g in self.gates}
+        if len(zone_ids) != len(self.zones) or len(gate_ids) != len(self.gates):
+            raise ValueError("ID zona dan ID pintu harus unik")
+        if len({p.id for p in self.parcels}) != len(self.parcels):
+            raise ValueError("ID petak harus unik")
+        for zone in self.zones:
+            if len(zone.base_flow) != n:
+                raise ValueError(f"base_flow zona {zone.id} harus sepanjang jumlah slot")
+        for gate in self.gates:
+            if gate.zone_id not in zone_ids:
+                raise ValueError(f"pintu {gate.id} merujuk zona tak dikenal {gate.zone_id}")
+        keys = [(s.gate_id, s.slot_index) for s in self.gate_states]
+        if len(set(keys)) != len(keys):
+            raise ValueError("status pintu per slot tidak boleh ganda")
+        for state in self.gate_states:
+            if state.gate_id not in gate_ids or not 0 <= state.slot_index < n:
+                raise ValueError(f"status pintu merujuk objek/slot tak dikenal: {state.gate_id}")
+        for cluster in self.clusters:
+            if cluster.zone_id not in zone_ids:
+                raise ValueError(f"klaster {cluster.id} merujuk zona tak dikenal")
+        for parcel in self.parcels:
+            if parcel.gate_id not in gate_ids:
+                raise ValueError(f"petak {parcel.id} merujuk pintu tak dikenal {parcel.gate_id}")
+            if len(parcel.demand_min) != n or len(parcel.demand_max) != n:
+                raise ValueError(f"kebutuhan petak {parcel.id} harus sepanjang jumlah slot")
+        return self
+
+
+class Allocation(_Frozen):
+    kind: AllocationKind
+    gate_id: str
+    slot_start: AwareDatetime
+    opening_pct: int
+    is_locked: bool
+
+
+class Violation(_Frozen):
+    """Pelanggaran yang dapat dijelaskan: kode, objek, slot, nilai, ambang dan satuan."""
+
+    code: ViolationCode
+    gate_id: str | None = None
+    zone_id: str | None = None
+    parcel_id: str | None = None
+    slot_start: AwareDatetime | None = None
+    value: Decimal | None = None
+    threshold: Decimal | None = None
+    unit: str | None = None
+
+
+class ValidationResult(_Frozen):
+    """`UNAVAILABLE` berarti pemeriksa tidak dapat menilai (data kurang atau model tidak sah)."""
+
+    status: Literal["VALID", "INVALID", "UNAVAILABLE"]
+    violations: tuple[Violation, ...]
+    validator_version: str
+    input_snapshot_hash: str
+    candidate_hash: str
+
+
+class MetricValue(_Frozen):
+    """Metrik yang boleh tidak tersedia. Nilai kosong selalu beralasan dan bukan 0."""
+
+    value: Decimal | None = None
+    unavailable_reason: str | None = None
+
+    @model_validator(mode="after")
+    def _null_iff_reason(self) -> Self:
+        if (self.value is None) == (self.unavailable_reason is None):
+            raise ValueError("value kosong wajib unavailable_reason, dan sebaliknya")
+        return self
+
+
+class ZonePeak(_Frozen):
+    """Beban puncak zona, persen kapasitas (4 desimal). Bukan probabilitas banjir."""
+
+    zone_id: str
+    baseline_pct: Decimal
+    proposed_pct: Decimal
+    delta_points: Decimal
+
+
+class ParcelFulfilment(_Frozen):
+    """Pemenuhan akumulasi horizon: `min(1, diterima/kebutuhan)` dan kelebihan terpisah."""
+
+    parcel_id: str
+    baseline_ratio: Decimal
+    proposed_ratio: Decimal
+    baseline_excess: Decimal
+    proposed_excess: Decimal
+
+
+class ImpactMetrics(_Frozen):
+    status: Literal["AVAILABLE", "UNAVAILABLE"]
+    reason: str | None = None
+    definition_version: str
+    baseline_ref: str
+    input_snapshot_hash: str
+    zone_peaks: tuple[ZonePeak, ...] = ()
+    parcel_fulfilment: tuple[ParcelFulfilment, ...] = ()
+    excluded_zero_demand_parcels: tuple[str, ...] = ()
+    underserved_baseline: tuple[str, ...] = ()
+    underserved_proposed: tuple[str, ...] = ()
+    jain_baseline: MetricValue
+    jain_proposed: MetricValue
+    exposed_units_baseline: MetricValue
+    exposed_units_proposed: MetricValue
+
+
+SolveStatus = Literal["OPTIMAL", "FEASIBLE", "INFEASIBLE", "MODEL_INVALID", "UNKNOWN", "NOT_RUN"]
+
+SolveReason = Literal[
+    "INSUFFICIENT_DATA",
+    "INVALID_CAPACITY",
+    "ACTUAL_OFF_GRID",
+    "MODEL_INVALID",
+    "INFEASIBLE_CAPACITY",
+    "INFEASIBLE_LOCK_CONFLICT",
+    "INFEASIBLE_BLOCKED_GATE",
+    "INFEASIBLE_CONSTRAINTS_CONFLICT",
+    "INFEASIBLE_DEMAND_VS_CAPACITY",
+    "TIME_LIMIT",
+]
+
+
+class SolveResult(_Frozen):
+    """Keluaran solver. `allocations` hanya terisi bila status OPTIMAL atau FEASIBLE.
+
+    `NOT_RUN` berarti solver tidak dijalankan karena masukan belum layak diproses, dan bukan bukti
+    bahwa masalahnya tidak layak. Kandidat tetap wajib diperiksa `validator` sebelum diajukan.
+    """
+
+    status: SolveStatus
+    reason: SolveReason | None = None
+    allocations: tuple[Allocation, ...] = ()
+    objective_value: int | None = None
+    ortools_version: str
+    num_workers: int
+    time_limit_sec: float
+    random_seed: int
+    change_weight: int
+    margin_weight: int
+
+
+def _digest(payload: object) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _instant(value: datetime) -> str:
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def snapshot_hash(snapshot: FrozenSnapshot) -> str:
+    """Hash kanonis masukan beku. Menjadi `input_snapshot_hash` pada revisi jadwal."""
+    return _digest(snapshot.model_dump(mode="json", by_alias=True))
+
+
+def candidate_hash(allocations: Iterable[Allocation]) -> str:
+    """Hash kanonis kandidat: urut `(kind, gate_id, slot_start, opening_pct, is_locked)`.
+
+    A2 menghitung ulang dengan rumus yang sama dari baris `schedule_allocations`.
+    """
+    rows = sorted(
+        (a.kind, a.gate_id, _instant(a.slot_start), a.opening_pct, a.is_locked) for a in allocations
+    )
+    return _digest(rows)
