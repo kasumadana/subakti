@@ -1,0 +1,13 @@
+services:
+  postgres-dev:
+    image: postgres:16-alpine
+    container_name: subakti-postgres-dev
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:54329:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-subakti} -d ${POSTGRES_DB:-subakti_dev}"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
