@@ -174,3 +174,10 @@ def test_load_exactly_at_threshold_is_not_exposure() -> None:
     m = compare(snap, [baseline(60)], [proposed(60)])  # beban 100% = kapasitas, bukan melebihi
     assert m.exposed_units_baseline.value == Decimal("0")
     assert m.exposed_units_proposed.value == Decimal("0")
+
+
+def test_snapshot_without_slots_or_gates_is_model_invalid_not_a_crash() -> None:
+    for snap in (mini(slots=False), mini(gates=False)):
+        m = compare(snap, [], [])
+        assert (m.status, m.reason) == ("UNAVAILABLE", "MODEL_INVALID")
+        assert m.zone_peaks == ()

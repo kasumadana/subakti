@@ -121,6 +121,8 @@ def compare_impact(
     snap = proposed_snapshot
     if snapshot_hash(baseline_snapshot) != snapshot_hash(proposed_snapshot):
         return _unavailable(snap, baseline_ref, "ASSUMPTION_MISMATCH")
+    if not snap.gates or not snap.slot_starts:
+        return _unavailable(snap, baseline_ref, "MODEL_INVALID")
     problems = [v.code for v in data_problems(snap)]
     if problems:
         reason = "INVALID_CAPACITY" if "INVALID_CAPACITY" in problems else "INSUFFICIENT_DATA"
