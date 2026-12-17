@@ -91,7 +91,7 @@ test("keyboard navigation, slot and focus survive comparison", async ({ page }) 
   await page.getByRole("button", { name: "Tinjau draf", exact: true }).click();
   await expect(page.getByRole("slider")).toHaveValue("16");
   await expect(page.getByRole("button", { name: /^Subak Sembung, 74%/ })).toBeVisible();
-  await page.getByRole("button", { name: "Baseline", exact: true }).click();
+  await page.getByRole("button", { name: "Jadwal awal", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Subak Sembung, 64%/ })).toBeVisible();
   await page.getByRole("button", { name: "Panduan" }).click();
   await page.keyboard.press("Escape");

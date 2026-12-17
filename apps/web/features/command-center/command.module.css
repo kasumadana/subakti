@@ -178,16 +178,25 @@
   color: var(--text);
 }
 .steps {
-  padding: 0 0 0 12px;
   margin: 12px 0;
   color: var(--text-secondary);
   font-size: 14px;
 }
-.steps li {
-  padding: 0 0 8px 4px;
+@media (min-width: 900px) {
+  .header .help {
+    display: flex;
+    gap: 6px;
+    width: auto;
+    padding: 0 8px;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--brand);
+  }
 }
-.steps li::marker {
-  color: var(--brand);
+@media (max-width: 899px) {
+  .help span {
+    display: none;
+  }
 }
 .event {
   margin: 18px 0;
@@ -704,7 +713,9 @@
     padding: 10px 16px;
   }
   .compact > div > button {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    padding-inline: 7px;
+    gap: 5px;
   }
   .alert {
     font-size: 15px;

@@ -76,9 +76,9 @@ function nextState(plan: Plan | null, action: PlanAction): Plan | null {
       blocked: null,
       issue: null,
       trace: [
-        "Prakiraan 24 jam untuk skenario hujan hulu dibuka.",
-        "Proyeksi Gajah Mada melewati kapasitas pada 15.00–17.00 WITA.",
-        "Contoh penyesuaian empat temuku tersedia untuk ditinjau.",
+        "Prakiraan 24 jam menunjukkan hujan di hulu paling lebat pukul 16.00 WITA.",
+        "Aliran di Gajah Mada diperkirakan melampaui kapasitas pada 15.00–17.00 WITA.",
+        "Contoh jadwal mengubah bukaan empat pintu air (temuku). Bandingkan dampaknya di hilir dan petak sawah.",
       ],
     };
   }
@@ -143,6 +143,16 @@ function nextState(plan: Plan | null, action: PlanAction): Plan | null {
       : { ...final, issue: "Pratinjau publik gagal disimpan di peramban ini." };
   }
   return plan;
+}
+
+// Read-only preview. Never start a run or read a coordinator's local plan on the public page.
+export async function loadDemoPreview() {
+  const network = await createMockGateway().load();
+  if (!network) throw new Error("Skenario hujan hulu tidak tersedia.");
+  return {
+    network,
+    proposedLoads: proposal.map(({ timestamp, loads }) => ({ timestamp, load: loads.hilir })),
+  };
 }
 
 export function createMockGateway(scenario = "rain"): MockGateway {

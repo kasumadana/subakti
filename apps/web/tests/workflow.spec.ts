@@ -5,7 +5,7 @@ const decisions = (page: Page) =>
 
 async function review(page: Page) {
   await page.goto("/command-center");
-  await page.getByRole("button", { name: "Susun rencana", exact: true }).click();
+  await page.getByRole("button", { name: "Susun rencana AI", exact: true }).click();
   const panel = decisions(page);
   await expect(panel.getByRole("heading", { name: "Jejak simulasi" })).toBeVisible();
   await panel.getByRole("button", { name: "Tinjau draf" }).click();
