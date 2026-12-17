@@ -162,6 +162,12 @@ def validate(snapshot: FrozenSnapshot, allocations: Iterable[Allocation]) -> Val
             if len(rows) != 1:
                 continue
             opening = rows[0].opening_pct
+            state = states.get((gate.id, index))
+            locked_in_snapshot = state is not None and state.lock is not None
+            if rows[0].is_locked != locked_in_snapshot:
+                violations.append(
+                    Violation(code="LOCK_FLAG_MISMATCH", gate_id=gate.id, slot_start=slot)
+                )
             if not 0 <= opening <= 100:
                 violations.append(
                     Violation(
@@ -188,7 +194,6 @@ def validate(snapshot: FrozenSnapshot, allocations: Iterable[Allocation]) -> Val
                 continue
             usable[(gate.id, index)] = opening
 
-            state = states.get((gate.id, index))
             if state is None:
                 continue
             if state.lock is not None and opening != state.lock:

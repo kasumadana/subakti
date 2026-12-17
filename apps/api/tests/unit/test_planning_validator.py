@@ -51,7 +51,7 @@ def test_b04_opening_outside_0_100_is_range_violation(opening: int) -> None:
 
 
 def test_b05_candidate_that_ignores_lock_is_rejected_even_when_load_is_fine() -> None:
-    result = validate(mini(lock=50), [proposed(40)])
+    result = validate(mini(lock=50), [proposed(40, locked=True)])
     assert codes(result) == ["LOCK_VIOLATION"]
 
 
@@ -59,10 +59,22 @@ def test_b06_candidate_equal_to_lock_is_valid() -> None:
     assert validate(mini(lock=50), [proposed(50, locked=True)]).status == "VALID"
 
 
+def test_is_locked_flag_must_match_the_lock_in_the_snapshot() -> None:
+    # is_locked masuk candidate_hash dan disimpan di schedule_allocations, jadi harus jujur.
+    unflagged = validate(mini(lock=50), [proposed(50, locked=False)])
+    assert unflagged.status == "INVALID"
+    assert codes(unflagged) == ["LOCK_FLAG_MISMATCH"]
+    spurious = validate(mini(), [proposed(60, locked=True)])
+    assert spurious.status == "INVALID"
+    assert codes(spurious) == ["LOCK_FLAG_MISMATCH"]
+    assert spurious.violations[0].gate_id == "G-1"
+    assert spurious.violations[0].slot_start == proposed(60).slot_start
+
+
 def test_b07_lock_that_conflicts_with_capacity_is_still_reported_not_dropped() -> None:
     result = validate(mini(lock=70), [proposed(70, locked=True)])
     assert codes(result) == ["CAPACITY_EXCEEDED"]
-    assert validate(mini(lock=70), [proposed(60)]).violations[0].code == "LOCK_VIOLATION"
+    assert codes(validate(mini(lock=70), [proposed(60, locked=True)])) == ["LOCK_VIOLATION"]
 
 
 def test_b08_blocked_gate_held_at_actual_70_exceeds_capacity() -> None:
