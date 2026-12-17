@@ -6,6 +6,8 @@
 
 ## Bukti empiris resmi yang dikurasi (banjir Denpasar, 10 September 2025)
 
+Untuk tahap Preliminary, tim memakai bukti empiris resmi terverifikasi di bawah ini tanpa klaim wawancara atau observasi lapangan langsung.
+
 1. **Pemerintah Provinsi Bali (terbit 16 September 2025, [R01](REFERENCES.md))** — dokumentasi penyedotan air di Pasar Badung dan Jalan Gajah Mada (10 Sep. 2025), serta pendataan **43 titik banjir** di Kota Denpasar dengan dua lokasi terparah di kawasan Pasar Badung/aliran Tukad Badung dan Jalan Pura Demak.
 2. **Dinas PUPRKIM Provinsi Bali (terbit 10 September 2025, [R07](REFERENCES.md))** — curah hujan harian Pos Ubung melonjak dari 41 mm (9 Sep.) menjadi 242 mm (10 Sep. 2025, +490,2%), disertai luapan Tukad Badung di Jalan Hasanudin dan laporan sementara dampak serentak lintas 6 kabupaten/kota (jalan perkotaan, intake SPAM, dan saluran irigasi). Sifatnya laporan sementara hari kejadian; dikutip sebagai bukti tekanan hujan ekstrem, bukan klaim bahwa Subak menyebabkan banjir.
 3. **ANTARA Bali (terbit 18 September 2025, [R08](REFERENCES.md))** — penyaluran bantuan pemerintah daerah lebih dari Rp2,7 miliar kepada 373 pedagang Pasar Badung dan Pasar Kumbasari (Rp10 juta pemilik kios, Rp5 juta los, Rp3 juta pelataran). Angka ini adalah bantuan pemerintah, bukan taksiran total kerugian ekonomi.
