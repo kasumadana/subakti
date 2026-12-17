@@ -2,7 +2,7 @@
 
 [Indeks](00-README.md) · [Kontrak](06-API-CONTRACT.md) · [Contoh uji](contracts/EXAMPLES.md)
 
-**16 Desember 2026.** Ruang lingkup produk, empat peran, teknologi inti dan persetujuan manusia mengikuti MVP. Seluruh butir di bawah berstatus **TERBUKA**. Rekomendasi membantu tim memulai diskusi, tanpa menyatakan persetujuan atas kontrak atau migrasi. A2 menyelaraskan keputusan integrasi, tiap pemilik mencatat bukti dan peninjau.
+**17 Desember 2026.** Ruang lingkup produk, empat peran, teknologi inti dan persetujuan manusia mengikuti MVP. Butir **D01** dan **C01–C13** berstatus **DISEPAKATI** berdasarkan `docs/backend/BE-01.md` dan `docs/backend/BE-02.md` (PR #21 & PR #22); butir **D02–D05** masih **TERBUKA**. A2 menyelaraskan keputusan integrasi, tiap pemilik mencatat bukti dan peninjau.
 
 ## Keputusan yang dibutuhkan untuk integrasi
 
@@ -46,3 +46,9 @@ Fitur/tiket terdampak · kode dan tes pembuktian · risiko tersisa
 ```
 
 Jika satu usulan berubah, perbarui contoh, tes dan catatan migrasi bersama. Beri tahu konsumen sebelum menghapus atribut. Tidak ada keputusan teknis dalam tabel yang boleh dipromosikan menjadi fakta hanya karena digunakan di mock.
+
+## Catatan keputusan
+
+- **D01 & C01–C13 · 17 Desember 2026 · DISEPAKATI**
+  - Kontrak integrasi `docs/backend/BE-01.md` (`v0.3.0-draft`) dan `docs/backend/BE-02.md` (`v0.2.0`), fondasi `apps/api/` (`uv`, Python 3.12, Alembic migrasi `0001`–`0004`, batas modul `planning/`), serta endpoint demo `POST /api/v1/auth/demo` disepakati dan diterapkan di `develop` (PR #21, PR #22).
+  - Pemilik: A2 (`@Oktazz`) · Peninjau: A1 (`@Nanzzyy`), A4/Ketua (`@kasumadana`).
