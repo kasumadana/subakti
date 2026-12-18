@@ -23,7 +23,7 @@ from subakti_api.planning.contracts import (
     SolveResult,
     SolveStatus,
 )
-from subakti_api.planning.validator import data_problems
+from subakti_api.planning.validator import input_blocker
 
 GRID = tuple(range(0, 101, 10))
 
@@ -166,14 +166,11 @@ def solve(
             margin_weight=policy.margin_weight,
         )
 
-    if not snapshot.gates or not snapshot.slot_starts:
-        return result("MODEL_INVALID", "MODEL_INVALID")
-
-    problems = {v.code for v in data_problems(snapshot)}
-    if "INVALID_CAPACITY" in problems:
-        return result("NOT_RUN", "INVALID_CAPACITY")
-    if "INSUFFICIENT_DATA" in problems:
-        return result("NOT_RUN", "INSUFFICIENT_DATA")
+    blocker = input_blocker(snapshot)
+    if blocker is not None:
+        if blocker.reason == "MODEL_INVALID":
+            return result("MODEL_INVALID", "MODEL_INVALID")
+        return result("NOT_RUN", blocker.reason)
     for state in snapshot.gate_states:
         if state.blocked and state.actual_opening not in GRID:
             return result("NOT_RUN", "ACTUAL_OFF_GRID")

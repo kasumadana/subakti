@@ -46,6 +46,24 @@ class _Frozen(BaseModel):
     )
 
 
+def _require_null_iff_reason(value: object | None, reason: str | None, reason_field: str) -> None:
+    """Nilai kosong wajib beralasan, dan alasan hanya boleh ada bila nilai kosong."""
+    if (value is None) == (reason is None):
+        raise ValueError(f"value kosong wajib {reason_field}, dan sebaliknya")
+
+
+def _require_unique(label: str, keys: Iterable[object]) -> None:
+    seen = list(keys)
+    if len(set(seen)) != len(seen):
+        raise ValueError(f"{label} harus unik")
+
+
+def _require_non_negative(label: str, values: Iterable[int | None]) -> None:
+    """Besaran fisik tidak boleh negatif. `None` (kosong atau tanpa batas) bukan negatif."""
+    if any(v is not None and v < 0 for v in values):
+        raise ValueError(f"{label} tidak boleh negatif")
+
+
 class Measured(_Frozen):
     """Nilai terukur atau kosong beralasan. `value=None` bukan 0 dan bukan tak terbatas."""
 
@@ -54,8 +72,7 @@ class Measured(_Frozen):
 
     @model_validator(mode="after")
     def _null_iff_reason(self) -> Self:
-        if (self.value is None) == (self.missing_reason is None):
-            raise ValueError("value kosong wajib missing_reason, dan sebaliknya")
+        _require_null_iff_reason(self.value, self.missing_reason, "missing_reason")
         return self
 
 
@@ -64,11 +81,21 @@ class Zone(_Frozen):
     capacity: Measured
     base_flow: tuple[Measured, ...]
 
+    @model_validator(mode="after")
+    def _non_negative(self) -> Self:
+        _require_non_negative(f"base_flow zona {self.id}", (f.value for f in self.base_flow))
+        return self
+
 
 class Gate(_Frozen):
     id: str
     zone_id: str
     max_discharge: Measured
+
+    @model_validator(mode="after")
+    def _non_negative(self) -> Self:
+        _require_non_negative(f"max_discharge pintu {self.id}", (self.max_discharge.value,))
+        return self
 
 
 class GateSlotState(_Frozen):
@@ -92,6 +119,12 @@ class Parcel(_Frozen):
     gate_id: str
     demand_min: tuple[Measured, ...]
     demand_max: tuple[int | None, ...]
+
+    @model_validator(mode="after")
+    def _non_negative(self) -> Self:
+        _require_non_negative(f"demand_min petak {self.id}", (d.value for d in self.demand_min))
+        _require_non_negative(f"demand_max petak {self.id}", self.demand_max)
+        return self
 
 
 class Cluster(_Frozen):
@@ -117,10 +150,11 @@ class FrozenSnapshot(_Frozen):
         n = len(self.slot_starts)
         zone_ids = {z.id for z in self.zones}
         gate_ids = {g.id for g in self.gates}
-        if len(zone_ids) != len(self.zones) or len(gate_ids) != len(self.gates):
-            raise ValueError("ID zona dan ID pintu harus unik")
-        if len({p.id for p in self.parcels}) != len(self.parcels):
-            raise ValueError("ID petak harus unik")
+        _require_unique("slot_starts", self.slot_starts)
+        _require_unique("ID zona", (z.id for z in self.zones))
+        _require_unique("ID pintu", (g.id for g in self.gates))
+        _require_unique("ID petak", (p.id for p in self.parcels))
+        _require_unique("ID klaster", (c.id for c in self.clusters))
         for zone in self.zones:
             if len(zone.base_flow) != n:
                 raise ValueError(f"base_flow zona {zone.id} harus sepanjang jumlah slot")
@@ -183,8 +217,7 @@ class MetricValue(_Frozen):
 
     @model_validator(mode="after")
     def _null_iff_reason(self) -> Self:
-        if (self.value is None) == (self.unavailable_reason is None):
-            raise ValueError("value kosong wajib unavailable_reason, dan sebaliknya")
+        _require_null_iff_reason(self.value, self.unavailable_reason, "unavailable_reason")
         return self
 
 

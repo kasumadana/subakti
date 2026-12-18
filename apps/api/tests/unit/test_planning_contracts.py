@@ -153,3 +153,62 @@ def test_snapshot_rejects_duplicate_ids_and_duplicate_gate_state() -> None:
 def test_snapshot_rejects_cluster_with_unknown_zone() -> None:
     with pytest.raises(ValidationError):
         mini_snapshot(clusters=(Cluster(id="K-1", zone_id="NOPE"),))
+
+
+def test_snapshot_rejects_duplicate_slot_starts_including_equal_instants_in_other_offsets() -> None:
+    with pytest.raises(ValidationError):
+        mini_snapshot(
+            slot_starts=(S1, S1),
+            zones=(
+                Zone(
+                    id="Z-HILIR",
+                    capacity=Measured(value=100),
+                    base_flow=(Measured(value=40),) * 2,
+                ),
+            ),
+        )
+    with pytest.raises(ValidationError):
+        mini_snapshot(
+            slot_starts=(S1, S1.astimezone(UTC)),
+            zones=(
+                Zone(
+                    id="Z-HILIR",
+                    capacity=Measured(value=100),
+                    base_flow=(Measured(value=40),) * 2,
+                ),
+            ),
+        )
+
+
+def test_snapshot_rejects_duplicate_cluster_ids() -> None:
+    cluster = Cluster(id="K-1", zone_id="Z-HILIR", unit_ids=("U-1",))
+    with pytest.raises(ValidationError):
+        mini_snapshot(clusters=(cluster, cluster))
+
+
+def test_zone_rejects_negative_base_flow_but_keeps_zero_and_missing() -> None:
+    with pytest.raises(ValidationError):
+        Zone(id="Z", capacity=Measured(value=100), base_flow=(Measured(value=-1),))
+    zone = Zone(
+        id="Z",
+        capacity=Measured(value=100),
+        base_flow=(Measured(value=0), Measured(value=None, missing_reason="NOT_REPORTED")),
+    )
+    assert zone.base_flow[0].value == 0
+
+
+def test_gate_rejects_negative_max_discharge_but_keeps_zero() -> None:
+    with pytest.raises(ValidationError):
+        Gate(id="G-1", zone_id="Z-HILIR", max_discharge=Measured(value=-1))
+    assert (
+        Gate(id="G-1", zone_id="Z-HILIR", max_discharge=Measured(value=0)).max_discharge.value == 0
+    )
+
+
+def test_parcel_rejects_negative_demand_but_keeps_zero_and_open_ended_max() -> None:
+    with pytest.raises(ValidationError):
+        Parcel(id="P-1", gate_id="G-1", demand_min=(Measured(value=-1),), demand_max=(None,))
+    with pytest.raises(ValidationError):
+        Parcel(id="P-1", gate_id="G-1", demand_min=(Measured(value=0),), demand_max=(-1,))
+    parcel = Parcel(id="P-1", gate_id="G-1", demand_min=(Measured(value=0),), demand_max=(None,))
+    assert parcel.demand_max == (None,)

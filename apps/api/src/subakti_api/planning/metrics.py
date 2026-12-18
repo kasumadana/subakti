@@ -21,7 +21,7 @@ from subakti_api.planning.contracts import (
     ZonePeak,
     snapshot_hash,
 )
-from subakti_api.planning.validator import data_problems
+from subakti_api.planning.validator import input_blocker
 
 METRIC_DEFINITION_VERSION = "metrics-0.1.0"
 _Q = Decimal("0.0001")
@@ -121,12 +121,9 @@ def compare_impact(
     snap = proposed_snapshot
     if snapshot_hash(baseline_snapshot) != snapshot_hash(proposed_snapshot):
         return _unavailable(snap, baseline_ref, "ASSUMPTION_MISMATCH")
-    if not snap.gates or not snap.slot_starts:
-        return _unavailable(snap, baseline_ref, "MODEL_INVALID")
-    problems = [v.code for v in data_problems(snap)]
-    if problems:
-        reason = "INVALID_CAPACITY" if "INVALID_CAPACITY" in problems else "INSUFFICIENT_DATA"
-        return _unavailable(snap, baseline_ref, reason)
+    blocker = input_blocker(snap)
+    if blocker is not None:
+        return _unavailable(snap, baseline_ref, blocker.reason)
     base_open = _openings(snap, baseline, "BASELINE")
     if base_open is None:
         return _unavailable(snap, baseline_ref, "BASELINE_INCOMPLETE")
