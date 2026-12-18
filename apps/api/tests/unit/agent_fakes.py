@@ -6,6 +6,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from langgraph.checkpoint.memory import InMemorySaver
+
 from subakti_api.planning.agent_contracts import (
     Clarification,
     DecisionFacts,
@@ -184,3 +186,13 @@ class FakeWriter:
         version_id = f"V-{len(self._versions) + 1}"
         self._versions[key] = version_id
         return DraftReceipt(version_id=version_id, revision=1, deduplicated=False)
+
+
+class FakeCheckpointerPort:
+    """`CheckpointerPort` palsu. Objek yang sama dipakai ulang oleh graf yang dibangun ulang."""
+
+    def __init__(self) -> None:
+        self.saver = InMemorySaver()
+
+    def get_checkpointer(self) -> InMemorySaver:
+        return self.saver
