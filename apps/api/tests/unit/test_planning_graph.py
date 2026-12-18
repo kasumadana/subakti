@@ -17,13 +17,16 @@ from agent_fakes import (
     snapshot_payload,
     solve_result,
 )
-from conftest import S1, mini, proposed
+from conftest import S1, MissingCapacity, mini, proposed
 
 from subakti_api.planning.agent_contracts import (
+    Clarification,
     CorridorRef,
     Goal,
     GoalContext,
+    ModelUnavailableError,
 )
+from subakti_api.planning.contracts import Measured
 from subakti_api.planning.graph import AgentDeps, build_graph, start_run
 from subakti_api.planning.solver import solve
 
@@ -137,3 +140,136 @@ def test_start_run_twice_with_same_run_id_is_refused() -> None:
     with pytest.raises(ValueError, match="RUN_EXISTS"):
         h.start(graph)
     assert h.writer.drafts_created == 1
+
+
+# --- jalur gagal: tujuan, data, solver, anggaran ---------------------------------------------
+
+
+def _stopped(result, outcome: str, reason: str | None = None) -> None:
+    assert result.outcome == outcome
+    assert result.reason == reason
+    assert result.draft_version_id is None
+    assert result.trace[-1].status in ("STOPPED", "FAILED")
+
+
+def test_unauthorized_corridor_is_refused_with_zero_tool_calls() -> None:
+    h = Harness(model=ScriptedModel(goal=Goal(corridor_id="C-X", target_time=S1)))
+    _, result = h.start()
+    _stopped(result, "REFUSED", "CORRIDOR_NOT_ALLOWED")
+    assert result.budget.tool_calls == 0
+    assert tool_names(result) == []
+    assert h.reader.calls == []
+    assert h.model.rationale_calls == []
+
+
+def test_model_clarification_stops_with_zero_tool_calls_and_shows_the_question() -> None:
+    h = Harness(model=ScriptedModel(goal=Clarification(question="Tanggal berapa?")))
+    _, result = h.start()
+    _stopped(result, "NEEDS_CLARIFICATION", "AMBIGUOUS_GOAL")
+    assert result.budget.tool_calls == 0
+    assert "Tanggal berapa?" in result.trace[-1].summary
+    assert h.reader.calls == []
+
+
+def test_model_unavailable_stops_as_provider_unavailable() -> None:
+    h = Harness(model=ScriptedModel(goal_error=ModelUnavailableError("down")))
+    _, result = h.start()
+    _stopped(result, "PROVIDER_UNAVAILABLE", "MODEL_UNAVAILABLE")
+    assert result.budget.tool_calls == 0
+
+
+def test_invalid_snapshot_stops_before_weather_is_called() -> None:
+    h = Harness()
+    h.reader.payload["zones"][0]["baseFlow"][0]["value"] = -1
+    _, result = h.start()
+    _stopped(result, "DATA_UNAVAILABLE", "SNAPSHOT_INVALID")
+    assert result.budget.tool_calls == 1
+    assert h.weather.calls == 0
+
+
+def test_stale_weather_stops_before_solver_and_counts_the_failed_call() -> None:
+    solver = ScriptedSolver(solve_result("OPTIMAL", (proposed(60),)))
+    snapshot = mini(baseline=40)
+    stale = FakeWeather(forecast_for(snapshot, NOW - timedelta(hours=4)))
+    h = Harness(snapshot, solve_fn=solver, weather=stale)
+    _, result = h.start()
+    _stopped(result, "DATA_UNAVAILABLE", "WEATHER_STALE")
+    assert result.budget.tool_calls == 2
+    assert solver.calls == []
+    assert result.trace[-1].name == "fetch_micro_weather"
+    assert result.trace[-1].status == "FAILED"
+
+
+def test_missing_capacity_stops_with_insufficient_data_and_never_runs_solver() -> None:
+    solver = ScriptedSolver(solve_result("OPTIMAL", (proposed(60),)))
+    h = Harness(mini(capacity=MissingCapacity, baseline=40), solve_fn=solver)
+    _, result = h.start()
+    _stopped(result, "DATA_UNAVAILABLE", "INSUFFICIENT_DATA")
+    assert solver.calls == []
+    assert h.weather.calls == 0
+
+
+def test_infeasible_capacity_stops_without_retry() -> None:
+    h = Harness(mini(base_flow=Measured(value=120)))
+    _, result = h.start()
+    _stopped(result, "NO_VALID_PLAN", "INFEASIBLE_CAPACITY")
+    assert result.budget.solver_attempts == 1
+    assert tool_names(result)[-1] == "optimize_gate_schedule"
+    assert h.writer.drafts_created == 0
+
+
+def test_lock_conflict_stops_and_never_removes_the_lock() -> None:
+    h = Harness(mini(lock=70))
+    _, result = h.start()
+    _stopped(result, "NO_VALID_PLAN", "INFEASIBLE_LOCK_CONFLICT")
+    assert result.budget.solver_attempts == 1
+    assert "validate_hydraulic_plan" not in tool_names(result)
+    assert h.writer.drafts_created == 0
+
+
+def test_unknown_then_optimal_retries_with_doubled_time_and_next_seed() -> None:
+    solver = ScriptedSolver(
+        solve_result("UNKNOWN", reason="TIME_LIMIT"), solve_result("OPTIMAL", (proposed(60),))
+    )
+    h = Harness(solve_fn=solver)
+    _, result = h.start()
+    assert result.outcome == "AWAITING_HUMAN_APPROVAL"
+    assert result.budget.solver_attempts == 2
+    assert result.budget.tool_calls == 8
+    first, second = solver.calls
+    assert (first["time_limit_sec"], first["seed"]) == (10.0, 0)
+    assert (second["time_limit_sec"], second["seed"]) == (20.0, 1)
+
+
+def test_validator_rejection_then_valid_candidate_uses_nine_calls() -> None:
+    solver = ScriptedSolver(
+        solve_result("FEASIBLE", (proposed(70),)), solve_result("FEASIBLE", (proposed(60),))
+    )
+    h = Harness(solve_fn=solver)
+    _, result = h.start()
+    assert result.outcome == "AWAITING_HUMAN_APPROVAL"
+    assert result.budget.tool_calls == 9
+    assert h.writer.drafts_created == 1
+    assert h.writer.submissions[0].allocations[0]["openingPct"] == 60
+    assert solver.calls[1]["seed"] == 1
+
+
+def test_validator_rejecting_everything_stops_with_budget_exhausted() -> None:
+    solver = ScriptedSolver(solve_result("FEASIBLE", (proposed(70),)))
+    h = Harness(solve_fn=solver)
+    _, result = h.start()
+    _stopped(result, "BUDGET_EXHAUSTED", "SOLVER_BUDGET")
+    assert result.budget.tool_calls == 7
+    assert result.budget.solver_attempts == 2
+    assert h.writer.drafts_created == 0
+
+
+def test_three_unknown_results_stop_with_budget_exhausted() -> None:
+    solver = ScriptedSolver(solve_result("UNKNOWN", reason="TIME_LIMIT"))
+    h = Harness(solve_fn=solver)
+    _, result = h.start()
+    _stopped(result, "BUDGET_EXHAUSTED", "SOLVER_BUDGET")
+    assert result.budget.tool_calls == 6
+    assert result.budget.solver_attempts == 3
+    assert len(solver.calls) == 3
+    assert h.writer.drafts_created == 0

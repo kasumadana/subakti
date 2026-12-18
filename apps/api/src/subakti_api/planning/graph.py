@@ -24,10 +24,14 @@ from pydantic import BaseModel
 from subakti_api.planning.agent_contracts import (
     AgentResult,
     Budget,
+    Clarification,
     GateRationale,
     Goal,
     GoalContext,
+    ModelUnavailableError,
+    Refusal,
     SolverParams,
+    ToolError,
     TraceEvent,
     ValidatedCandidate,
     WeatherForecast,
@@ -58,10 +62,15 @@ from subakti_api.planning.tools import (
     evaluate_economic_and_fairness_impact,
     fetch_micro_weather,
     get_corridor_snapshot,
+    next_solver_params,
     optimize_gate_schedule,
     request_human_approval,
     validate_hydraulic_plan,
 )
+from subakti_api.planning.validator import input_blocker
+
+MAX_QUESTION_CHARS = 280
+CANDIDATE_STATUSES = ("OPTIMAL", "FEASIBLE")
 
 
 class AgentState(TypedDict, total=False):
@@ -77,7 +86,7 @@ class AgentState(TypedDict, total=False):
     risk: dict[str, Any]
     params: dict[str, Any]
     solved: dict[str, Any]
-    validation: dict[str, Any]
+    validation: dict[str, Any] | None
     candidate: dict[str, Any]
     impact: dict[str, Any]
     rationales: list[dict[str, Any]]
@@ -148,9 +157,30 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
     def ingest_goal(state: AgentState) -> dict[str, Any]:
         step = _Step(state, "interpret_goal", kind="DECISION")
         context = GoalContext.model_validate(state["context"])
-        decision = resolve_goal(deps.model, state["instruction"], context)
-        if not isinstance(decision, Goal):
-            raise ValueError("UNHANDLED_GOAL_DECISION")
+        try:
+            decision = resolve_goal(deps.model, state["instruction"], context)
+        except ModelUnavailableError:
+            return step.update(
+                "model bahasa tidak tersedia",
+                status="FAILED",
+                outcome="PROVIDER_UNAVAILABLE",
+                reason="MODEL_UNAVAILABLE",
+            )
+        if isinstance(decision, Refusal):
+            return step.update(
+                "koridor tidak berizin",
+                status="STOPPED",
+                outcome="REFUSED",
+                reason=decision.reason,
+            )
+        if isinstance(decision, Clarification):
+            question = " ".join(decision.question.split())[:MAX_QUESTION_CHARS]
+            return step.update(
+                f"perlu klarifikasi: {question}",
+                status="STOPPED",
+                outcome="NEEDS_CLARIFICATION",
+                reason="AMBIGUOUS_GOAL",
+            )
         return step.update(
             f"tujuan diterima untuk koridor {decision.corridor_id}", goal=_dump(decision)
         )
@@ -159,9 +189,27 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         step = _Step(state, "get_corridor_snapshot")
         budget = step.budget.spend()
         goal = Goal.model_validate(state["goal"])
-        snapshot = get_corridor_snapshot(
-            deps.reader, corridor_id=goal.corridor_id, snapshot_id=state["snapshot_id"]
-        )
+        try:
+            snapshot = get_corridor_snapshot(
+                deps.reader, corridor_id=goal.corridor_id, snapshot_id=state["snapshot_id"]
+            )
+        except ToolError as error:
+            return step.update(
+                f"gagal: {error.code}",
+                budget=budget,
+                status="FAILED",
+                outcome="DATA_UNAVAILABLE",
+                reason=error.code,
+            )
+        blocker = input_blocker(snapshot)
+        if blocker is not None:
+            return step.update(
+                f"data belum cukup: {blocker.reason}",
+                budget=budget,
+                status="STOPPED",
+                outcome="DATA_UNAVAILABLE",
+                reason=blocker.reason,
+            )
         summary = f"{len(snapshot.gates)} pintu, {len(snapshot.slot_starts)} slot"
         return step.update(summary, budget=budget, snapshot=_dump(snapshot))
 
@@ -169,13 +217,22 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         step = _Step(state, "fetch_micro_weather")
         budget = step.budget.spend()
         goal = Goal.model_validate(state["goal"])
-        forecast = fetch_micro_weather(
-            deps.weather,
-            corridor_id=goal.corridor_id,
-            snapshot=_snapshot(state),
-            now=deps.clock(),
-            max_age=deps.weather_max_age,
-        )
+        try:
+            forecast = fetch_micro_weather(
+                deps.weather,
+                corridor_id=goal.corridor_id,
+                snapshot=_snapshot(state),
+                now=deps.clock(),
+                max_age=deps.weather_max_age,
+            )
+        except ToolError as error:
+            return step.update(
+                f"gagal: {error.code}",
+                budget=budget,
+                status="FAILED",
+                outcome="DATA_UNAVAILABLE",
+                reason=error.code,
+            )
         missing = sum(
             1 for p in forecast.points if p.upstream_mm is None or p.downstream_mm is None
         )
@@ -203,7 +260,11 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         budget = step.budget.start_attempt(params.fingerprint(snapshot_hash(snapshot)))
         solved = optimize_gate_schedule(snapshot, params, solve_fn=deps.solve_fn)
         return step.update(
-            f"status {solved.status}", budget=budget, params=_dump(params), solved=_dump(solved)
+            f"status {solved.status}",
+            budget=budget,
+            params=_dump(params),
+            solved=_dump(solved),
+            validation=None,
         )
 
     def validate(state: AgentState) -> dict[str, Any]:
@@ -224,6 +285,39 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         impact = evaluate_economic_and_fairness_impact(_snapshot(state), candidate)
         summary = f"dampak {impact.status}" + (f": {impact.reason}" if impact.reason else "")
         return step.update(summary, budget=budget, candidate=_dump(candidate), impact=_dump(impact))
+
+    def retry_or_stop(state: AgentState) -> dict[str, Any]:
+        """Percobaan ulang hanya dengan alternatif sah dan selama anggaran cukup."""
+        step = _Step(state, "plan_next_attempt", kind="DECISION")
+        solved = SolveResult.model_validate(state["solved"])
+        raw = state.get("validation")
+        checked = None if raw is None else ValidationResult.model_validate(raw)
+        following = next_solver_params(
+            SolverParams.model_validate(state["params"]), solved=solved, validation=checked
+        )
+        if following is None:
+            reason = (
+                (solved.reason or solved.status)
+                if checked is None
+                else f"VALIDATION_{checked.status}"
+            )
+            return step.update(
+                f"tidak ada alternatif sah: {reason}",
+                status="STOPPED",
+                outcome="NO_VALID_PLAN",
+                reason=reason,
+            )
+        if not step.budget.may_attempt_solver():
+            return step.update(
+                "batas percobaan solver atau panggilan alat tercapai",
+                status="STOPPED",
+                outcome="BUDGET_EXHAUSTED",
+                reason="SOLVER_BUDGET",
+            )
+        return step.update(
+            f"percobaan ulang: batas waktu {following.time_limit_sec:g} dtk, seed {following.seed}",
+            params=_dump(following),
+        )
 
     def narrate(state: AgentState) -> dict[str, Any]:
         step = _Step(state, "compose_rationales", kind="DECISION")
@@ -273,6 +367,22 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         )
         return {"decision": decision}
 
+    def continue_to(target: str) -> Callable[[AgentState], str]:
+        """Lanjut ke `target` kecuali node sebelumnya sudah menetapkan hasil akhir."""
+
+        def route(state: AgentState) -> str:
+            return END if state.get("outcome") else target
+
+        return route
+
+    def route_after_optimize(state: AgentState) -> str:
+        status = SolveResult.model_validate(state["solved"]).status
+        return "validate" if status in CANDIDATE_STATUSES else "retry_or_stop"
+
+    def route_after_validate(state: AgentState) -> str:
+        valid = (state["validation"] or {}).get("status") == "VALID"
+        return "evaluate_impact" if valid else "retry_or_stop"
+
     graph = StateGraph(AgentState)
     nodes = {
         "ingest_goal": ingest_goal,
@@ -281,6 +391,7 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         "assess_risk": assess_risk,
         "optimize": optimize,
         "validate": validate,
+        "retry_or_stop": retry_or_stop,
         "evaluate_impact": evaluate_impact,
         "narrate": narrate,
         "save_draft": save_draft,
@@ -288,9 +399,30 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
     }
     for name, node in nodes.items():
         graph.add_node(name, node)
-    order = [START, *nodes, END]
-    for current, following in zip(order, order[1:], strict=False):
-        graph.add_edge(current, following)
+    graph.add_edge(START, "ingest_goal")
+    for source, target in (
+        ("ingest_goal", "load_snapshot"),
+        ("load_snapshot", "load_weather"),
+        ("load_weather", "assess_risk"),
+        ("retry_or_stop", "optimize"),
+    ):
+        graph.add_conditional_edges(source, continue_to(target), {target: target, END: END})
+    graph.add_edge("assess_risk", "optimize")
+    graph.add_conditional_edges(
+        "optimize", route_after_optimize, {"validate": "validate", "retry_or_stop": "retry_or_stop"}
+    )
+    graph.add_conditional_edges(
+        "validate",
+        route_after_validate,
+        {"evaluate_impact": "evaluate_impact", "retry_or_stop": "retry_or_stop"},
+    )
+    for source, target in (
+        ("evaluate_impact", "narrate"),
+        ("narrate", "save_draft"),
+        ("save_draft", "await_human"),
+        ("await_human", END),
+    ):
+        graph.add_edge(source, target)
     return graph.compile(checkpointer=deps.checkpointer.get_checkpointer())
 
 
