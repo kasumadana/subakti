@@ -7,6 +7,11 @@ from decimal import Decimal
 from typing import Any
 
 from subakti_api.planning.agent_contracts import (
+    Clarification,
+    DecisionFacts,
+    GateRationale,
+    Goal,
+    GoalContext,
     ToolError,
     WeatherForecast,
     WeatherPoint,
@@ -121,3 +126,39 @@ class ScriptedSolver:
             {"time_limit_sec": time_limit_sec, "seed": seed, "policy": policy, "snapshot": snapshot}
         )
         return self.results[min(len(self.calls), len(self.results)) - 1]
+
+
+class ScriptedModel:
+    """`PlannerModelPort` palsu. Tanpa penyedia nyata, tanpa jaringan."""
+
+    def __init__(
+        self,
+        goal: Goal | Clarification | None = None,
+        rationales: tuple[GateRationale, ...] | None = None,
+        goal_error: Exception | None = None,
+        rationale_error: Exception | None = None,
+    ) -> None:
+        self.goal = goal
+        self.rationales = rationales
+        self.goal_error = goal_error
+        self.rationale_error = rationale_error
+        self.parse_calls: list[tuple[str, GoalContext]] = []
+        self.rationale_calls: list[DecisionFacts] = []
+
+    def parse_goal(self, instruction: str, context: GoalContext) -> Goal | Clarification:
+        self.parse_calls.append((instruction, context))
+        if self.goal_error is not None:
+            raise self.goal_error
+        assert self.goal is not None
+        return self.goal
+
+    def draft_rationales(self, facts: DecisionFacts) -> tuple[GateRationale, ...]:
+        self.rationale_calls.append(facts)
+        if self.rationale_error is not None:
+            raise self.rationale_error
+        if self.rationales is not None:
+            return self.rationales
+        return tuple(
+            GateRationale(gate_id=g.gate_id, text="Bukaan dijaga agar zona hilir tetap aman.")
+            for g in facts.gates
+        )

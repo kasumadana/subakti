@@ -75,6 +75,32 @@ class WeatherForecast(FrozenModel):
     points: tuple[WeatherPoint, ...]
 
 
+class GateFact(FrozenModel):
+    """Ringkasan satu pintu untuk prompt. Hanya ID, bukaan dan hitungan: tanpa data pengguna."""
+
+    gate_id: str
+    zone_id: str
+    min_opening_pct: int
+    max_opening_pct: int
+    locked_slots: int
+    blocked_slots: int
+    changed_slots: int | None
+    zone_peak_pct: Decimal | None
+
+
+class DecisionFacts(FrozenModel):
+    """Fakta tersaring yang boleh dilihat model saat menulis alasan. Angka berasal dari sistem."""
+
+    solver_status: Literal["OPTIMAL", "FEASIBLE"]
+    weather_is_demo: bool
+    gates: tuple[GateFact, ...]
+
+
+class GateRationale(FrozenModel):
+    gate_id: str
+    text: str
+
+
 class SlotZoneLoad(FrozenModel):
     """Beban zona pada satu slot, persen kapasitas (4 desimal). Bukan probabilitas banjir."""
 

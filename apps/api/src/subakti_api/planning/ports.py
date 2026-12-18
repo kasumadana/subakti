@@ -11,7 +11,14 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import AwareDatetime
 
-from subakti_api.planning.agent_contracts import WeatherForecast
+from subakti_api.planning.agent_contracts import (
+    Clarification,
+    DecisionFacts,
+    GateRationale,
+    Goal,
+    GoalContext,
+    WeatherForecast,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +68,23 @@ class WeatherPort(Protocol):
 
         Gagal dengan `ToolError("WEATHER_UNAVAILABLE")` bila sumber tidak dapat dibaca.
         """
+        ...
+
+
+@runtime_checkable
+class PlannerModelPort(Protocol):
+    """Port model bahasa. A2 menyuntikkan adaptor penyedia (D02) dari luar `planning/`.
+
+    Adaptor membungkus semua galat penyedia menjadi `ModelUnavailableError`. Masukan hanya tipe
+    di bawah ini: tidak ada kredensial, ID pengguna, atau data mentah yang boleh ikut ke prompt.
+    """
+
+    def parse_goal(self, instruction: str, context: GoalContext) -> Goal | Clarification:
+        """Terjemahkan instruksi menjadi tujuan terstruktur, atau minta klarifikasi."""
+        ...
+
+    def draft_rationales(self, facts: DecisionFacts) -> tuple[GateRationale, ...]:
+        """Satu alasan trade-off per pintu. Angka tidak boleh dikarang di dalam teks."""
         ...
 
 
