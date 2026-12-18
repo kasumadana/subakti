@@ -18,6 +18,7 @@ from agent_fakes import (
     solve_result,
 )
 from conftest import S1, MissingCapacity, mini, proposed
+from pydantic import ValidationError
 
 from subakti_api.planning.agent_contracts import (
     Clarification,
@@ -366,3 +367,12 @@ def test_interrupt_payload_is_structured_and_free_of_instruction_text() -> None:
     assert payload["type"] == "HUMAN_APPROVAL"
     assert payload["version_id"] == "V-1"
     assert SECRET not in json.dumps(payload)
+
+
+def test_malformed_model_goal_stops_as_provider_unavailable_not_a_crash() -> None:
+    with pytest.raises(ValidationError) as bad_shape:
+        Goal.model_validate({})
+    h = Harness(model=ScriptedModel(goal_error=bad_shape.value))
+    _, result = h.start()
+    _stopped(result, "PROVIDER_UNAVAILABLE", "MODEL_INVALID_OUTPUT")
+    assert result.budget.tool_calls == 0

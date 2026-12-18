@@ -87,6 +87,31 @@ def test_fresh_weather_keeps_missing_points_as_none_not_zero() -> None:
     assert got.points[0].downstream_mm is None
 
 
+def test_forecast_for_another_corridor_or_other_slots_is_not_usable() -> None:
+    snapshot = mini()
+    fresh = NOW - timedelta(hours=1)
+    other_corridor = forecast_for(snapshot, fresh).model_copy(update={"corridor_id": "C-9"})
+    shifted = forecast_for(snapshot, fresh)
+    shifted = shifted.model_copy(
+        update={
+            "points": tuple(
+                p.model_copy(update={"slot_start": p.slot_start + timedelta(hours=1)})
+                for p in shifted.points
+            )
+        }
+    )
+    for forecast in (other_corridor, shifted):
+        with pytest.raises(ToolError) as caught:
+            fetch_micro_weather(
+                FakeWeather(forecast),
+                corridor_id="C-1",
+                snapshot=snapshot,
+                now=NOW,
+                max_age=MAX_AGE,
+            )
+        assert caught.value.code == "WEATHER_UNAVAILABLE"
+
+
 def test_weather_port_failure_propagates_as_tool_error() -> None:
     port = FakeWeather(error=ToolError("WEATHER_UNAVAILABLE"))
     with pytest.raises(ToolError) as caught:

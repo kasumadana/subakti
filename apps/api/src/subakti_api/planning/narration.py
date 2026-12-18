@@ -7,6 +7,8 @@ templat deterministik. Kegagalan model tidak pernah menghalangi jalur aman.
 
 from __future__ import annotations
 
+import re
+
 from pydantic import ValidationError
 
 from subakti_api.planning.agent_contracts import (
@@ -26,6 +28,8 @@ from subakti_api.planning.ports import PlannerModelPort
 from subakti_api.planning.tools import baseline_openings
 
 MAX_RATIONALE_CHARS = 280
+# Klaim yang hanya boleh datang dari sistem: kandidat berlabel layak/optimal, persetujuan, terbit.
+_CLAIM = re.compile(r"optimal|setuju|final|terbit|publik|otomatis", re.IGNORECASE)
 
 
 def resolve_goal(model: PlannerModelPort, instruction: str, context: GoalContext) -> GoalDecision:
@@ -104,11 +108,17 @@ def _template(gate: GateFact, facts: DecisionFacts) -> str:
         parts.append(f"{gate.blocked_slots} slot terhambat, bukaan mengikuti kondisi aktual.")
     if gate.zone_peak_pct is not None:
         parts.append(f"Puncak beban zona {gate.zone_peak_pct}% dari kapasitas.")
+    return " ".join([*parts, *_disclosures(facts)])
+
+
+def _disclosures(facts: DecisionFacts) -> list[str]:
+    """Pengungkapan wajib yang tidak boleh hilang dari alasan, apa pun penulisnya."""
+    notes = []
     if facts.solver_status == "FEASIBLE":
-        parts.append("Kandidat layak, belum terbukti optimal.")
+        notes.append("Kandidat layak, belum terbukti optimal.")
     if facts.weather_is_demo:
-        parts.append("Prakiraan cuaca berlabel DEMO.")
-    return " ".join(parts)
+        notes.append("Prakiraan cuaca berlabel DEMO.")
+    return notes
 
 
 def _acceptable(drafted: tuple[GateRationale, ...], facts: DecisionFacts) -> bool:
@@ -119,6 +129,7 @@ def _acceptable(drafted: tuple[GateRationale, ...], facts: DecisionFacts) -> boo
         and "\n" not in r.text
         and "\r" not in r.text
         and not any(ch.isdigit() for ch in r.text)
+        and not _CLAIM.search(r.text)
         for r in drafted
     )
 
@@ -132,4 +143,8 @@ def compose_rationales(model: PlannerModelPort, facts: DecisionFacts) -> tuple[G
     if not _acceptable(drafted, facts):
         return template_rationales(facts)
     by_id = {r.gate_id: r for r in drafted}
-    return tuple(by_id[g.gate_id] for g in facts.gates)
+    notes = _disclosures(facts)
+    return tuple(
+        GateRationale(gate_id=g.gate_id, text=" ".join([by_id[g.gate_id].text, *notes]))
+        for g in facts.gates
+    )

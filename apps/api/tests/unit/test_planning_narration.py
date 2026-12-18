@@ -222,3 +222,30 @@ def test_build_decision_facts_counts_blocked_slots() -> None:
     candidate, impact = _candidate_and_impact(snapshot, proposed(50))
     facts = build_decision_facts(snapshot, candidate, impact, forecast_for(snapshot, S1))
     assert facts.gates[0].blocked_slots == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Jadwal ini optimal dan aman.",
+        "Draf ini sudah disetujui koordinator.",
+        "Rencana final dan siap diterbitkan.",
+        "Dijalankan otomatis tanpa tinjauan.",
+        "Dibuka untuk publik.",
+    ],
+)
+def test_compose_rejects_model_text_that_claims_optimal_approved_or_published(text) -> None:
+    facts = _facts()
+    hostile = (GateRationale(gate_id="G-1", text=text),)
+    assert compose_rationales(ScriptedModel(rationales=hostile), facts) == template_rationales(
+        facts
+    )
+
+
+def test_compose_appends_feasible_and_demo_disclosures_to_accepted_model_text() -> None:
+    facts = _facts(solver_status="FEASIBLE", weather_is_demo=True)
+    good = (GateRationale(gate_id="G-1", text="Bukaan dijaga di batas aman zona hilir."),)
+    (item,) = compose_rationales(ScriptedModel(rationales=good), facts)
+    assert item.text.startswith("Bukaan dijaga di batas aman zona hilir.")
+    assert "belum terbukti optimal" in item.text
+    assert "DEMO" in item.text

@@ -19,7 +19,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from subakti_api.planning.agent_contracts import (
     AgentResult,
@@ -166,6 +166,13 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
                 status="FAILED",
                 outcome="PROVIDER_UNAVAILABLE",
                 reason="MODEL_UNAVAILABLE",
+            )
+        except ValidationError:
+            return step.update(
+                "keluaran model tidak sesuai bentuk tujuan",
+                status="FAILED",
+                outcome="PROVIDER_UNAVAILABLE",
+                reason="MODEL_INVALID_OUTPUT",
             )
         if isinstance(decision, Refusal):
             return step.update(
@@ -462,7 +469,12 @@ def start_run(
     snapshot_id: str,
     context: GoalContext,
 ) -> AgentResult:
-    """Mulai proses baru. `run_id` menjadi `thread_id` checkpoint dan tidak boleh dipakai ulang."""
+    """Mulai proses baru. `run_id` menjadi `thread_id` checkpoint dan tidak boleh dipakai ulang.
+
+    Kegagalan bisnis menjadi `AgentResult` dengan `outcome` dan `reason`. Galat infrastruktur
+    (pembaca, penulis draf, checkpointer) sengaja merambat: A2 memetakannya ke
+    `MODEL_EXECUTION_FAILED` dan memulai proses baru dengan `run_id` lain.
+    """
     config = _config(run_id)
     if graph.get_state(config).values:
         raise ValueError("RUN_EXISTS")

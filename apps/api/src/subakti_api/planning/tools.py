@@ -64,6 +64,9 @@ def fetch_micro_weather(
     max_age: timedelta,
 ) -> WeatherForecast:
     forecast = port.get_forecast(corridor_id=corridor_id, slot_starts=snapshot.slot_starts)
+    covered = tuple(p.slot_start for p in forecast.points)
+    if forecast.corridor_id != corridor_id or covered != snapshot.slot_starts:
+        raise ToolError("WEATHER_UNAVAILABLE")
     if now - forecast.fetched_at > max_age:
         raise ToolError("WEATHER_STALE")
     return forecast
