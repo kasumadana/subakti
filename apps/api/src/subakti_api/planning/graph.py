@@ -18,7 +18,7 @@ from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import interrupt
+from langgraph.types import Command, interrupt
 from pydantic import BaseModel
 
 from subakti_api.planning.agent_contracts import (
@@ -28,6 +28,7 @@ from subakti_api.planning.agent_contracts import (
     GateRationale,
     Goal,
     GoalContext,
+    HumanDecision,
     ModelUnavailableError,
     Refusal,
     SolverParams,
@@ -367,6 +368,13 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         )
         return {"decision": decision}
 
+    def finish(state: AgentState) -> dict[str, Any]:
+        """Teruskan keputusan manusia. Agen tidak menyetujui sendiri, server menunggu kesiapan."""
+        step = _Step(state, "human_decision", kind="DECISION")
+        kind = HumanDecision.model_validate(state["decision"]).kind
+        outcome = "HUMAN_APPROVED" if kind == "APPROVE" else "HUMAN_REJECTED"
+        return step.update(f"keputusan manusia diteruskan: {kind}", outcome=outcome, reason=None)
+
     def continue_to(target: str) -> Callable[[AgentState], str]:
         """Lanjut ke `target` kecuali node sebelumnya sudah menetapkan hasil akhir."""
 
@@ -396,6 +404,7 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         "narrate": narrate,
         "save_draft": save_draft,
         "await_human": await_human,
+        "finish": finish,
     }
     for name, node in nodes.items():
         graph.add_node(name, node)
@@ -420,7 +429,8 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         ("evaluate_impact", "narrate"),
         ("narrate", "save_draft"),
         ("save_draft", "await_human"),
-        ("await_human", END),
+        ("await_human", "finish"),
+        ("finish", END),
     ):
         graph.add_edge(source, target)
     return graph.compile(checkpointer=deps.checkpointer.get_checkpointer())
@@ -467,4 +477,20 @@ def start_run(
         },
         config,
     )
+    return _result(graph, run_id)
+
+
+def resume_run(graph: CompiledStateGraph, *, run_id: str, decision: HumanDecision) -> AgentResult:
+    """Teruskan keputusan manusia ke proses yang berhenti di jeda persetujuan.
+
+    Server wajib sudah memvalidasi aktor dan revisi. Di sini hanya dijaga bahwa proses memang
+    sedang menunggu dan bahwa keputusan menunjuk draf yang sama dengan yang dijeda.
+    """
+    config = _config(run_id)
+    paused = graph.get_state(config)
+    if paused.next != ("await_human",):
+        raise ValueError("NO_PENDING_APPROVAL")
+    if decision.version_id != paused.values["receipt"]["version_id"]:
+        raise ValueError("VERSION_MISMATCH")
+    graph.invoke(Command(resume=_dump(decision)), config)
     return _result(graph, run_id)
