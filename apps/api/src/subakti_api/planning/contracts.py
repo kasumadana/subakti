@@ -37,7 +37,7 @@ ViolationCode = Literal[
 ]
 
 
-class _Frozen(BaseModel):
+class FrozenModel(BaseModel):
     model_config = ConfigDict(
         frozen=True,
         extra="forbid",
@@ -64,7 +64,7 @@ def _require_non_negative(label: str, values: Iterable[int | None]) -> None:
         raise ValueError(f"{label} tidak boleh negatif")
 
 
-class Measured(_Frozen):
+class Measured(FrozenModel):
     """Nilai terukur atau kosong beralasan. `value=None` bukan 0 dan bukan tak terbatas."""
 
     value: int | None = None
@@ -76,7 +76,7 @@ class Measured(_Frozen):
         return self
 
 
-class Zone(_Frozen):
+class Zone(FrozenModel):
     id: str
     capacity: Measured
     base_flow: tuple[Measured, ...]
@@ -87,7 +87,7 @@ class Zone(_Frozen):
         return self
 
 
-class Gate(_Frozen):
+class Gate(FrozenModel):
     id: str
     zone_id: str
     max_discharge: Measured
@@ -98,7 +98,7 @@ class Gate(_Frozen):
         return self
 
 
-class GateSlotState(_Frozen):
+class GateSlotState(FrozenModel):
     """Status pintu pada satu slot: aktual hasil observasi, hambatan dan kunci koordinator."""
 
     gate_id: str
@@ -109,7 +109,7 @@ class GateSlotState(_Frozen):
     baseline_opening: int | None = None
 
 
-class Parcel(_Frozen):
+class Parcel(FrozenModel):
     """Petak yang menerima seluruh rilis `gate_id` (asumsi MVP, tanpa kehilangan dan tanpa tunda).
 
     `demand_max` per slot: `None` berarti tidak ada batas atas yang dinyatakan (bukan data hilang).
@@ -127,7 +127,7 @@ class Parcel(_Frozen):
         return self
 
 
-class Cluster(_Frozen):
+class Cluster(FrozenModel):
     """Klaster usaha di hilir. `unit_ids=None` berarti hanya agregat yang diketahui."""
 
     id: str
@@ -135,7 +135,7 @@ class Cluster(_Frozen):
     unit_ids: tuple[str, ...] | None = None
 
 
-class FrozenSnapshot(_Frozen):
+class FrozenSnapshot(FrozenModel):
     snapshot_id: str
     unit_basis: Literal["SYNTHETIC_MODEL"] = "SYNTHETIC_MODEL"
     slot_starts: tuple[AwareDatetime, ...]
@@ -178,7 +178,7 @@ class FrozenSnapshot(_Frozen):
         return self
 
 
-class Allocation(_Frozen):
+class Allocation(FrozenModel):
     kind: AllocationKind
     gate_id: str
     slot_start: AwareDatetime
@@ -186,7 +186,7 @@ class Allocation(_Frozen):
     is_locked: bool
 
 
-class Violation(_Frozen):
+class Violation(FrozenModel):
     """Pelanggaran yang dapat dijelaskan: kode, objek, slot, nilai, ambang dan satuan."""
 
     code: ViolationCode
@@ -199,7 +199,7 @@ class Violation(_Frozen):
     unit: str | None = None
 
 
-class ValidationResult(_Frozen):
+class ValidationResult(FrozenModel):
     """`UNAVAILABLE` berarti pemeriksa tidak dapat menilai (data kurang atau model tidak sah)."""
 
     status: Literal["VALID", "INVALID", "UNAVAILABLE"]
@@ -209,7 +209,7 @@ class ValidationResult(_Frozen):
     candidate_hash: str
 
 
-class MetricValue(_Frozen):
+class MetricValue(FrozenModel):
     """Metrik yang boleh tidak tersedia. Nilai kosong selalu beralasan dan bukan 0."""
 
     value: Decimal | None = None
@@ -221,7 +221,7 @@ class MetricValue(_Frozen):
         return self
 
 
-class ZonePeak(_Frozen):
+class ZonePeak(FrozenModel):
     """Beban puncak zona, persen kapasitas (4 desimal). Bukan probabilitas banjir."""
 
     zone_id: str
@@ -230,7 +230,7 @@ class ZonePeak(_Frozen):
     delta_points: Decimal
 
 
-class ParcelFulfilment(_Frozen):
+class ParcelFulfilment(FrozenModel):
     """Pemenuhan akumulasi horizon: `min(1, diterima/kebutuhan)` dan kelebihan terpisah."""
 
     parcel_id: str
@@ -240,7 +240,7 @@ class ParcelFulfilment(_Frozen):
     proposed_excess: Decimal
 
 
-class ImpactMetrics(_Frozen):
+class ImpactMetrics(FrozenModel):
     status: Literal["AVAILABLE", "UNAVAILABLE"]
     reason: str | None = None
     definition_version: str
@@ -273,7 +273,7 @@ SolveReason = Literal[
 ]
 
 
-class SolveResult(_Frozen):
+class SolveResult(FrozenModel):
     """Keluaran solver. `allocations` hanya terisi bila status OPTIMAL atau FEASIBLE.
 
     `NOT_RUN` berarti solver tidak dijalankan karena masukan belum layak diproses, dan bukan bukti
@@ -292,7 +292,7 @@ class SolveResult(_Frozen):
     margin_weight: int
 
 
-def _digest(payload: object) -> str:
+def digest(payload: object) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -303,7 +303,7 @@ def _instant(value: datetime) -> str:
 
 def snapshot_hash(snapshot: FrozenSnapshot) -> str:
     """Hash kanonis masukan beku. Menjadi `input_snapshot_hash` pada revisi jadwal."""
-    return _digest(snapshot.model_dump(mode="json", by_alias=True))
+    return digest(snapshot.model_dump(mode="json", by_alias=True))
 
 
 def candidate_hash(allocations: Iterable[Allocation]) -> str:
@@ -314,4 +314,4 @@ def candidate_hash(allocations: Iterable[Allocation]) -> str:
     rows = sorted(
         (a.kind, a.gate_id, _instant(a.slot_start), a.opening_pct, a.is_locked) for a in allocations
     )
-    return _digest(rows)
+    return digest(rows)

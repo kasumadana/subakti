@@ -1,0 +1,166 @@
+"""Tipe murni orkestrator agen: tujuan, anggaran alat, jejak dan hasil proses.
+
+Tidak mengimpor `langgraph` maupun `ports`. Semua besaran tetap bilangan bulat atau `Decimal`,
+dan nilai kosong tetap `None` (bukan 0).
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal, Self
+
+from pydantic import AwareDatetime
+
+from subakti_api.planning.contracts import FrozenModel, digest
+
+MAX_TOOL_CALLS = 10
+MAX_SOLVER_ATTEMPTS = 3
+# Setelah optimasi masih wajib: validasi, dampak dan permintaan persetujuan.
+RESERVED_AFTER_OPTIMIZE = 3
+
+
+class CorridorRef(FrozenModel):
+    id: str
+    name: str
+
+
+class GoalContext(FrozenModel):
+    """Satu-satunya konteks yang boleh masuk prompt: ID, nama, dan waktu. Tanpa data pengguna."""
+
+    allowed_corridors: tuple[CorridorRef, ...]
+    horizon_start: AwareDatetime
+    horizon_end: AwareDatetime
+    now: AwareDatetime
+
+
+class Goal(FrozenModel):
+    """Tujuan terstruktur. Teks bebas tak dapat menetapkan peran, mode, atau melonggarkan batas."""
+
+    trigger: Literal["COMMAND"] = "COMMAND"
+    corridor_id: str
+    target_time: AwareDatetime
+
+
+class Clarification(FrozenModel):
+    question: str
+
+
+class Refusal(FrozenModel):
+    reason: Literal["CORRIDOR_NOT_ALLOWED"]
+
+
+GoalDecision = Goal | Clarification | Refusal
+
+
+class WeatherPoint(FrozenModel):
+    """Presipitasi mm per interval. `None` berarti tidak tersedia, bukan tidak hujan."""
+
+    slot_start: AwareDatetime
+    upstream_mm: Decimal | None
+    downstream_mm: Decimal | None
+
+
+class WeatherForecast(FrozenModel):
+    corridor_id: str
+    source: str
+    fetched_at: AwareDatetime
+    is_demo: bool
+    points: tuple[WeatherPoint, ...]
+
+
+class SolverParams(FrozenModel):
+    time_limit_sec: float = 10.0
+    seed: int = 0
+    change_weight: int = 2
+    margin_weight: int = 1
+
+    def fingerprint(self, snapshot_hash: str) -> str:
+        """Sidik jari percobaan: parameter solver dan masukan beku, unik per percobaan."""
+        return digest([self.model_dump(mode="json"), snapshot_hash])
+
+
+class Budget(FrozenModel):
+    """Batas per proses. Setiap metode mengembalikan salinan baru."""
+
+    tool_calls: int = 0
+    solver_attempts: int = 0
+    seen_params: tuple[str, ...] = ()
+
+    def spend(self) -> Self:
+        if self.tool_calls >= MAX_TOOL_CALLS:
+            raise ValueError("BUDGET_EXHAUSTED")
+        return self.model_copy(update={"tool_calls": self.tool_calls + 1})
+
+    def may_attempt_solver(self) -> bool:
+        """Percobaan baru hanya bila langkah wajib sesudahnya (validasi, dampak, izin) muat."""
+        return (
+            self.solver_attempts < MAX_SOLVER_ATTEMPTS
+            and self.tool_calls + 1 + RESERVED_AFTER_OPTIMIZE <= MAX_TOOL_CALLS
+        )
+
+    def start_attempt(self, fingerprint: str) -> Self:
+        """Catat satu panggilan `optimize_gate_schedule`: satu panggilan dan satu percobaan."""
+        if not self.may_attempt_solver():
+            raise ValueError("BUDGET_EXHAUSTED")
+        if fingerprint in self.seen_params:
+            raise ValueError("REPEATED_SOLVER_PARAMS")
+        return self.model_copy(
+            update={
+                "tool_calls": self.tool_calls + 1,
+                "solver_attempts": self.solver_attempts + 1,
+                "seen_params": (*self.seen_params, fingerprint),
+            }
+        )
+
+
+class ToolError(Exception):
+    """Kegagalan bisnis alat yang boleh dijelaskan ke koordinator (bukan galat infrastruktur)."""
+
+    def __init__(
+        self, code: Literal["SNAPSHOT_INVALID", "WEATHER_UNAVAILABLE", "WEATHER_STALE"]
+    ) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class ModelUnavailableError(Exception):
+    """Penyedia model gagal. Adaptor port membungkus semua galat penyedia menjadi ini."""
+
+
+class TraceEvent(FrozenModel):
+    """Satu baris jejak untuk UI. `summary` aman: tanpa prompt, instruksi, atau penalaran privat."""
+
+    seq: int
+    kind: Literal["TOOL", "DECISION"]
+    name: str
+    status: Literal["OK", "FAILED", "STOPPED"]
+    summary: str
+    duration_ms: int
+
+
+AgentOutcome = Literal[
+    "AWAITING_HUMAN_APPROVAL",
+    "HUMAN_APPROVED",
+    "HUMAN_REJECTED",
+    "NEEDS_CLARIFICATION",
+    "REFUSED",
+    "DATA_UNAVAILABLE",
+    "NO_VALID_PLAN",
+    "BUDGET_EXHAUSTED",
+    "PROVIDER_UNAVAILABLE",
+]
+
+
+class HumanDecision(FrozenModel):
+    kind: Literal["APPROVE", "REJECT"]
+    version_id: str
+
+
+class AgentResult(FrozenModel):
+    run_id: str
+    outcome: AgentOutcome
+    reason: str | None = None
+    trace: tuple[TraceEvent, ...] = ()
+    budget: Budget
+    draft_version_id: str | None = None
+    draft_revision: int | None = None
