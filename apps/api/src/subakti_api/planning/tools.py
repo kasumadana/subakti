@@ -6,6 +6,7 @@ yang boleh dijelaskan ke koordinator dilempar sebagai `ToolError`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from fractions import Fraction
 
@@ -15,13 +16,25 @@ from subakti_api.planning.agent_contracts import (
     ParcelBalance,
     RiskAssessment,
     SlotZoneLoad,
+    SolverParams,
     ToolError,
+    ValidatedCandidate,
     WeatherForecast,
 )
-from subakti_api.planning.contracts import FrozenSnapshot
-from subakti_api.planning.metrics import dec4, gate_releases, zone_loads
+from subakti_api.planning.contracts import (
+    Allocation,
+    FrozenSnapshot,
+    ImpactMetrics,
+    SolveResult,
+    ValidationResult,
+)
+from subakti_api.planning.metrics import compare_impact, dec4, gate_releases, zone_loads
 from subakti_api.planning.ports import SnapshotReaderPort, WeatherPort
-from subakti_api.planning.validator import input_blocker
+from subakti_api.planning.solver import SolverPolicy, solve
+from subakti_api.planning.validator import input_blocker, validate
+
+# Pembanding dampak sampai C04 disepakati: bukaan awal yang tertulis pada snapshot.
+BASELINE_REF = "SNAPSHOT_BASELINE_OPENING"
 
 
 def get_corridor_snapshot(
@@ -112,4 +125,55 @@ def assess_flood_and_crop_risk(
     )
     return RiskAssessment(
         status="AVAILABLE", zone_loads=zone_rows, parcel_balances=parcel_rows, **meta
+    )
+
+
+def optimize_gate_schedule(
+    snapshot: FrozenSnapshot, params: SolverParams, *, solve_fn: Callable[..., SolveResult] = solve
+) -> SolveResult:
+    return solve_fn(
+        snapshot,
+        time_limit_sec=params.time_limit_sec,
+        seed=params.seed,
+        policy=SolverPolicy(change_weight=params.change_weight, margin_weight=params.margin_weight),
+    )
+
+
+def next_solver_params(
+    prev: SolverParams, *, solved: SolveResult, validation: ValidationResult | None
+) -> SolverParams | None:
+    """Alternatif sah untuk percobaan berikut, atau `None` bila mengulang tidak akan mengubah hasil.
+
+    `INFEASIBLE`, `MODEL_INVALID` dan `NOT_RUN` tidak bergantung pada parameter. Kunci dan pintu
+    terhambat tidak pernah dilonggarkan.
+    """
+    if solved.status == "UNKNOWN":
+        return prev.model_copy(
+            update={"time_limit_sec": prev.time_limit_sec * 2, "seed": prev.seed + 1}
+        )
+    if validation is not None and validation.status == "INVALID":
+        return prev.model_copy(update={"seed": prev.seed + 1})
+    return None
+
+
+def validate_hydraulic_plan(snapshot: FrozenSnapshot, solved: SolveResult) -> ValidationResult:
+    return validate(snapshot, solved.allocations)
+
+
+def evaluate_economic_and_fairness_impact(
+    snapshot: FrozenSnapshot, candidate: ValidatedCandidate
+) -> ImpactMetrics:
+    openings = baseline_openings(snapshot) or {}
+    baseline = tuple(
+        Allocation(
+            kind="BASELINE",
+            gate_id=gate_id,
+            slot_start=snapshot.slot_starts[t],
+            opening_pct=opening,
+            is_locked=False,
+        )
+        for (gate_id, t), opening in openings.items()
+    )
+    return compare_impact(
+        snapshot, baseline, snapshot, candidate.allocations, baseline_ref=BASELINE_REF
     )

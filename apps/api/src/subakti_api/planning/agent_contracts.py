@@ -9,9 +9,16 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, model_validator
 
-from subakti_api.planning.contracts import FrozenModel, digest
+from subakti_api.planning.contracts import (
+    Allocation,
+    FrozenModel,
+    SolveResult,
+    ValidationResult,
+    candidate_hash,
+    digest,
+)
 
 MAX_TOOL_CALLS = 10
 MAX_SOLVER_ATTEMPTS = 3
@@ -140,6 +147,36 @@ class Budget(FrozenModel):
                 "solver_attempts": self.solver_attempts + 1,
                 "seen_params": (*self.seen_params, fingerprint),
             }
+        )
+
+
+class ValidatedCandidate(FrozenModel):
+    """Kandidat yang lolos pemeriksa independen. Satu-satunya masukan permintaan persetujuan.
+
+    Invarian dijaga di konstruktor, jadi kandidat yang ditolak tidak dapat dibangun, termasuk saat
+    dimuat ulang dari checkpoint.
+    """
+
+    solver_status: Literal["OPTIMAL", "FEASIBLE"]
+    allocations: tuple[Allocation, ...]
+    validation: ValidationResult
+
+    @model_validator(mode="after")
+    def _checked(self) -> Self:
+        if self.validation.status != "VALID":
+            raise ValueError("VALIDATION_NOT_VALID")
+        if candidate_hash(self.allocations) != self.validation.candidate_hash:
+            raise ValueError("CANDIDATE_HASH_MISMATCH")
+        return self
+
+    @classmethod
+    def from_checked(cls, solve_result: SolveResult, validation: ValidationResult) -> Self:
+        if solve_result.status not in ("OPTIMAL", "FEASIBLE"):
+            raise ValueError("SOLVER_STATUS_NOT_CANDIDATE")
+        return cls(
+            solver_status=solve_result.status,
+            allocations=solve_result.allocations,
+            validation=validation,
         )
 
 

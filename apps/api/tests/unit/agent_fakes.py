@@ -11,7 +11,14 @@ from subakti_api.planning.agent_contracts import (
     WeatherForecast,
     WeatherPoint,
 )
-from subakti_api.planning.contracts import FrozenSnapshot
+from subakti_api.planning.contracts import (
+    Allocation,
+    FrozenSnapshot,
+    SolveReason,
+    SolveResult,
+    SolveStatus,
+)
+from subakti_api.planning.solver import SolverPolicy
 
 
 class FakeReader:
@@ -74,3 +81,43 @@ def forecast_for(
         is_demo=is_demo,
         points=points,
     )
+
+
+def solve_result(
+    status: SolveStatus,
+    allocations: tuple[Allocation, ...] = (),
+    reason: SolveReason | None = None,
+) -> SolveResult:
+    return SolveResult(
+        status=status,
+        reason=reason,
+        allocations=allocations,
+        objective_value=None,
+        ortools_version="test",
+        num_workers=1,
+        time_limit_sec=10.0,
+        random_seed=0,
+        change_weight=2,
+        margin_weight=1,
+    )
+
+
+class ScriptedSolver:
+    """`solve_fn` palsu: hasil berurutan (yang terakhir diulang) dan catatan tiap panggilan."""
+
+    def __init__(self, *results: SolveResult) -> None:
+        self.results = results
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(
+        self,
+        snapshot: FrozenSnapshot,
+        *,
+        time_limit_sec: float,
+        seed: int,
+        policy: SolverPolicy,
+    ) -> SolveResult:
+        self.calls.append(
+            {"time_limit_sec": time_limit_sec, "seed": seed, "policy": policy, "snapshot": snapshot}
+        )
+        return self.results[min(len(self.calls), len(self.results)) - 1]

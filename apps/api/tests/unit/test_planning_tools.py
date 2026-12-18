@@ -6,16 +6,28 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from agent_fakes import FakeReader, FakeWeather, forecast_for, snapshot_payload
-from conftest import WITA, MissingCapacity, mini
+from agent_fakes import (
+    FakeReader,
+    FakeWeather,
+    ScriptedSolver,
+    forecast_for,
+    snapshot_payload,
+    solve_result,
+)
+from conftest import WITA, MissingCapacity, mini, proposed
 
-from subakti_api.planning.agent_contracts import ToolError
+from subakti_api.planning.agent_contracts import SolverParams, ToolError, ValidatedCandidate
 from subakti_api.planning.contracts import Measured
 from subakti_api.planning.tools import (
+    BASELINE_REF,
     assess_flood_and_crop_risk,
     baseline_openings,
+    evaluate_economic_and_fairness_impact,
     fetch_micro_weather,
     get_corridor_snapshot,
+    next_solver_params,
+    optimize_gate_schedule,
+    validate_hydraulic_plan,
 )
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=WITA)
@@ -128,3 +140,107 @@ def test_risk_reports_parcel_shortfall_and_excess_per_slot() -> None:
     (balance,) = surplus.parcel_balances
     assert balance.shortfall == Decimal("0.0000")
     assert balance.excess == Decimal("10.0000")
+
+
+# --- optimize / validate / candidate ----------------------------------------------------------
+
+
+def _checked(snapshot, status="FEASIBLE", opening=60) -> ValidatedCandidate:
+    solved = solve_result(status, (proposed(opening),))
+    return ValidatedCandidate.from_checked(solved, validate_hydraulic_plan(snapshot, solved))
+
+
+def test_optimize_echoes_params_into_result() -> None:
+    params = SolverParams(seed=7, time_limit_sec=5.0)
+    result = optimize_gate_schedule(mini(), params)
+    assert result.status == "OPTIMAL"
+    assert result.random_seed == 7
+    assert result.time_limit_sec == 5.0
+
+
+def test_optimize_passes_params_to_the_injected_solver() -> None:
+    solver = ScriptedSolver(solve_result("UNKNOWN", reason="TIME_LIMIT"))
+    optimize_gate_schedule(
+        mini(),
+        SolverParams(time_limit_sec=2.0, seed=3, change_weight=4, margin_weight=5),
+        solve_fn=solver,
+    )
+    (call,) = solver.calls
+    assert (call["time_limit_sec"], call["seed"]) == (2.0, 3)
+    assert (call["policy"].change_weight, call["policy"].margin_weight) == (4, 5)
+
+
+def test_feasible_candidate_keeps_feasible_label() -> None:
+    candidate = _checked(mini(), status="FEASIBLE")
+    assert candidate.solver_status == "FEASIBLE"
+    assert candidate.validation.status == "VALID"
+
+
+def test_from_checked_rejects_invalid_validation() -> None:
+    solved = solve_result("FEASIBLE", (proposed(70),))
+    validation = validate_hydraulic_plan(mini(), solved)
+    assert validation.status == "INVALID"
+    with pytest.raises(ValueError, match="VALIDATION_NOT_VALID"):
+        ValidatedCandidate.from_checked(solved, validation)
+
+
+def test_from_checked_rejects_validation_of_a_different_candidate() -> None:
+    validated_other = validate_hydraulic_plan(mini(), solve_result("FEASIBLE", (proposed(50),)))
+    with pytest.raises(ValueError, match="CANDIDATE_HASH_MISMATCH"):
+        ValidatedCandidate.from_checked(solve_result("FEASIBLE", (proposed(60),)), validated_other)
+
+
+def test_from_checked_rejects_a_solve_result_that_is_not_a_candidate() -> None:
+    solved = solve_result("INFEASIBLE", (proposed(60),), reason="INFEASIBLE_CAPACITY")
+    validation = validate_hydraulic_plan(mini(), solved)
+    with pytest.raises(ValueError, match="SOLVER_STATUS_NOT_CANDIDATE"):
+        ValidatedCandidate.from_checked(solved, validation)
+
+
+# --- next_solver_params -----------------------------------------------------------------------
+
+
+def test_next_solver_params_table() -> None:
+    prev = SolverParams(time_limit_sec=10.0, seed=3)
+    snapshot = mini()
+    unknown = solve_result("UNKNOWN", reason="TIME_LIMIT")
+    assert next_solver_params(prev, solved=unknown, validation=None) == SolverParams(
+        time_limit_sec=20.0, seed=4
+    )
+
+    rejected = solve_result("FEASIBLE", (proposed(70),))
+    invalid = validate_hydraulic_plan(snapshot, rejected)
+    assert next_solver_params(prev, solved=rejected, validation=invalid) == SolverParams(
+        time_limit_sec=10.0, seed=4
+    )
+
+    accepted = solve_result("OPTIMAL", (proposed(60),))
+    valid = validate_hydraulic_plan(snapshot, accepted)
+    assert next_solver_params(prev, solved=accepted, validation=valid) is None
+
+    for status in ("INFEASIBLE", "MODEL_INVALID", "NOT_RUN"):
+        solved = solve_result(status, reason="INFEASIBLE_CAPACITY")
+        assert next_solver_params(prev, solved=solved, validation=None) is None
+
+
+# --- evaluate_economic_and_fairness_impact ----------------------------------------------------
+
+
+def test_impact_is_available_with_baseline_40_vs_proposed_60() -> None:
+    snapshot = mini(baseline=40)
+    impact = evaluate_economic_and_fairness_impact(snapshot, _checked(snapshot))
+    assert impact.status == "AVAILABLE"
+    assert impact.baseline_ref == BASELINE_REF == "SNAPSHOT_BASELINE_OPENING"
+    (peak,) = impact.zone_peaks
+    assert peak.baseline_pct == Decimal("80.0000")
+    assert peak.proposed_pct == Decimal("100.0000")
+    assert peak.delta_points == Decimal("20.0000")
+
+
+def test_impact_is_unavailable_not_zero_without_baseline() -> None:
+    snapshot = mini()
+    impact = evaluate_economic_and_fairness_impact(snapshot, _checked(snapshot))
+    assert impact.status == "UNAVAILABLE"
+    assert impact.reason == "BASELINE_INCOMPLETE"
+    assert impact.jain_baseline.value is None
+    assert impact.exposed_units_proposed.value is None
