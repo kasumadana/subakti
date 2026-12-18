@@ -9,6 +9,7 @@ import pytest
 from agent_fakes import (
     FakeReader,
     FakeWeather,
+    FakeWriter,
     ScriptedSolver,
     forecast_for,
     snapshot_payload,
@@ -16,8 +17,13 @@ from agent_fakes import (
 )
 from conftest import WITA, MissingCapacity, mini, proposed
 
-from subakti_api.planning.agent_contracts import SolverParams, ToolError, ValidatedCandidate
-from subakti_api.planning.contracts import Measured
+from subakti_api.planning.agent_contracts import (
+    GateRationale,
+    SolverParams,
+    ToolError,
+    ValidatedCandidate,
+)
+from subakti_api.planning.contracts import Allocation, Measured, candidate_hash, snapshot_hash
 from subakti_api.planning.tools import (
     BASELINE_REF,
     assess_flood_and_crop_risk,
@@ -27,6 +33,7 @@ from subakti_api.planning.tools import (
     get_corridor_snapshot,
     next_solver_params,
     optimize_gate_schedule,
+    request_human_approval,
     validate_hydraulic_plan,
 )
 
@@ -244,3 +251,83 @@ def test_impact_is_unavailable_not_zero_without_baseline() -> None:
     assert impact.reason == "BASELINE_INCOMPLETE"
     assert impact.jain_baseline.value is None
     assert impact.exposed_units_proposed.value is None
+
+
+# --- request_human_approval -------------------------------------------------------------------
+
+RATIONALES = (GateRationale(gate_id="G-1", text="Bukaan dijaga di batas aman zona hilir."),)
+
+
+def _ask(writer, snapshot=None, *, run_id="run-1", status="FEASIBLE"):
+    snapshot = snapshot or mini(baseline=40)
+    candidate = _checked(snapshot, status=status)
+    impact = evaluate_economic_and_fairness_impact(snapshot, candidate)
+    receipt = request_human_approval(
+        writer,
+        run_id=run_id,
+        snapshot=snapshot,
+        candidate=candidate,
+        impact=impact,
+        rationales=RATIONALES,
+    )
+    return receipt, candidate, impact
+
+
+def test_submission_carries_validated_fields_and_feasible_label() -> None:
+    writer = FakeWriter()
+    snapshot = mini(baseline=40)
+    receipt, candidate, impact = _ask(writer, snapshot, status="FEASIBLE")
+    (sub,) = writer.submissions
+    assert receipt.version_id == "V-1"
+    assert sub.run_id == "run-1"
+    assert sub.draft_key == candidate.validation.candidate_hash == sub.candidate_hash
+    assert sub.input_snapshot_hash == snapshot_hash(snapshot)
+    assert sub.solver_status == "FEASIBLE"
+    assert sub.validation_status == "VALID"
+    assert sub.validator_version == candidate.validation.validator_version
+    assert sub.metric_definition_version == impact.definition_version
+    assert sub.baseline_ref == BASELINE_REF
+    assert sub.violations == ()
+    assert sub.impact_metrics is not None and sub.impact_metrics["status"] == "AVAILABLE"
+    assert sub.rationales[0]["gateId"] == "G-1"
+
+
+def test_submitted_allocations_rehash_to_candidate_hash() -> None:
+    writer = FakeWriter()
+    _ask(writer)
+    (sub,) = writer.submissions
+    rebuilt = [Allocation.model_validate(row) for row in sub.allocations]
+    assert candidate_hash(rebuilt) == sub.candidate_hash
+
+
+def test_same_candidate_twice_is_deduplicated_not_a_second_draft() -> None:
+    writer = FakeWriter()
+    first, _, _ = _ask(writer)
+    second, _, _ = _ask(writer)
+    assert first.deduplicated is False
+    assert second.deduplicated is True
+    assert second.version_id == first.version_id
+    assert writer.drafts_created == 1
+
+
+def test_snapshot_mismatch_is_refused_before_calling_writer() -> None:
+    writer = FakeWriter()
+    snapshot = mini(baseline=40)
+    candidate = _checked(snapshot)
+    impact = evaluate_economic_and_fairness_impact(snapshot, candidate)
+    other = mini(capacity=Measured(value=110), baseline=40)
+    with pytest.raises(ValueError, match="SNAPSHOT_MISMATCH"):
+        request_human_approval(
+            writer, run_id="r", snapshot=other, candidate=candidate, impact=impact, rationales=()
+        )
+    other_impact = evaluate_economic_and_fairness_impact(other, _checked(other))
+    with pytest.raises(ValueError, match="SNAPSHOT_MISMATCH"):
+        request_human_approval(
+            writer,
+            run_id="r",
+            snapshot=snapshot,
+            candidate=candidate,
+            impact=other_impact,
+            rationales=(),
+        )
+    assert writer.submissions == []

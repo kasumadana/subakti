@@ -37,6 +37,8 @@ class DraftSubmission:
     allocations: tuple[dict[str, Any], ...]
     violations: tuple[dict[str, Any], ...]
     impact_metrics: dict[str, Any] | None
+    # Ringkasan alasan per pintu (tersaring). Aditif: default kosong agar A2 tidak patah.
+    rationales: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,6 +23,7 @@ from subakti_api.planning.contracts import (
     SolveResult,
     SolveStatus,
 )
+from subakti_api.planning.ports import DraftReceipt, DraftSubmission
 from subakti_api.planning.solver import SolverPolicy
 
 
@@ -162,3 +163,24 @@ class ScriptedModel:
             GateRationale(gate_id=g.gate_id, text="Bukaan dijaga agar zona hilir tetap aman.")
             for g in facts.gates
         )
+
+
+class FakeWriter:
+    """`DraftWriterPort` palsu dengan idempotensi `(run_id, draft_key)` seperti implementasi A2."""
+
+    def __init__(self) -> None:
+        self.submissions: list[DraftSubmission] = []
+        self._versions: dict[tuple[str, str], str] = {}
+
+    @property
+    def drafts_created(self) -> int:
+        return len(self._versions)
+
+    def create_draft(self, submission: DraftSubmission) -> DraftReceipt:
+        self.submissions.append(submission)
+        key = (submission.run_id, submission.draft_key)
+        if key in self._versions:
+            return DraftReceipt(version_id=self._versions[key], revision=1, deduplicated=True)
+        version_id = f"V-{len(self._versions) + 1}"
+        self._versions[key] = version_id
+        return DraftReceipt(version_id=version_id, revision=1, deduplicated=False)

@@ -13,6 +13,7 @@ from fractions import Fraction
 from pydantic import ValidationError
 
 from subakti_api.planning.agent_contracts import (
+    GateRationale,
     ParcelBalance,
     RiskAssessment,
     SlotZoneLoad,
@@ -27,9 +28,16 @@ from subakti_api.planning.contracts import (
     ImpactMetrics,
     SolveResult,
     ValidationResult,
+    snapshot_hash,
 )
 from subakti_api.planning.metrics import compare_impact, dec4, gate_releases, zone_loads
-from subakti_api.planning.ports import SnapshotReaderPort, WeatherPort
+from subakti_api.planning.ports import (
+    DraftReceipt,
+    DraftSubmission,
+    DraftWriterPort,
+    SnapshotReaderPort,
+    WeatherPort,
+)
 from subakti_api.planning.solver import SolverPolicy, solve
 from subakti_api.planning.validator import input_blocker, validate
 
@@ -176,4 +184,41 @@ def evaluate_economic_and_fairness_impact(
     )
     return compare_impact(
         snapshot, baseline, snapshot, candidate.allocations, baseline_ref=BASELINE_REF
+    )
+
+
+def request_human_approval(
+    writer: DraftWriterPort,
+    *,
+    run_id: str,
+    snapshot: FrozenSnapshot,
+    candidate: ValidatedCandidate,
+    impact: ImpactMetrics,
+    rationales: tuple[GateRationale, ...],
+) -> DraftReceipt:
+    """Simpan draf yang sudah divalidasi. Tidak menyetujui apa pun dan tidak menerbitkan.
+
+    `draft_key` adalah hash kandidat, sehingga pengulangan atau pemulihan proses menghasilkan
+    `(run_id, draft_key)` yang sama dan A2 mengembalikan draf yang sama (`deduplicated=True`).
+    """
+    current = snapshot_hash(snapshot)
+    if not candidate.validation.input_snapshot_hash == impact.input_snapshot_hash == current:
+        raise ValueError("SNAPSHOT_MISMATCH")
+    dump = {"mode": "json", "by_alias": True}
+    return writer.create_draft(
+        DraftSubmission(
+            run_id=run_id,
+            draft_key=candidate.validation.candidate_hash,
+            input_snapshot_hash=current,
+            solver_status=candidate.solver_status,
+            candidate_hash=candidate.validation.candidate_hash,
+            validation_status=candidate.validation.status,
+            validator_version=candidate.validation.validator_version,
+            metric_definition_version=impact.definition_version,
+            baseline_ref=impact.baseline_ref,
+            allocations=tuple(a.model_dump(**dump) for a in candidate.allocations),
+            violations=tuple(v.model_dump(**dump) for v in candidate.validation.violations),
+            impact_metrics=impact.model_dump(**dump),
+            rationales=tuple(r.model_dump(**dump) for r in rationales),
+        )
     )
