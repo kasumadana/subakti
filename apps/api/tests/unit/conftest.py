@@ -34,6 +34,7 @@ def mini(
     lock: int | None = None,
     blocked: bool = False,
     actual: int | None = None,
+    baseline: int | None = None,
     demand_min: Measured | None = None,
     demand_max: int | None = None,
     gates: bool = True,
@@ -59,7 +60,12 @@ def mini(
         gate_states=(
             (
                 GateSlotState(
-                    gate_id="G-1", slot_index=0, actual_opening=actual, blocked=blocked, lock=lock
+                    gate_id="G-1",
+                    slot_index=0,
+                    actual_opening=actual,
+                    blocked=blocked,
+                    lock=lock,
+                    baseline_opening=baseline,
                 ),
             )
             if gates and slots

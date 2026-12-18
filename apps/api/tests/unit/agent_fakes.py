@@ -1,0 +1,76 @@
+"""Pengganti port untuk tes agen. Tanpa jaringan, basis data, maupun penyedia model."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from subakti_api.planning.agent_contracts import (
+    ToolError,
+    WeatherForecast,
+    WeatherPoint,
+)
+from subakti_api.planning.contracts import FrozenSnapshot
+
+
+class FakeReader:
+    """`SnapshotReaderPort`: mengembalikan dict JSON tetap dan mencatat panggilan."""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.payload = payload
+        self.calls: list[tuple[str, str]] = []
+
+    def get_frozen_snapshot(self, *, corridor_id: str, snapshot_id: str) -> dict[str, Any]:
+        self.calls.append((corridor_id, snapshot_id))
+        return self.payload
+
+
+class FakeWeather:
+    """`WeatherPort`: mengembalikan prakiraan tetap atau melempar `ToolError`."""
+
+    def __init__(
+        self, forecast: WeatherForecast | None = None, error: ToolError | None = None
+    ) -> None:
+        self.forecast = forecast
+        self.error = error
+        self.calls = 0
+
+    def get_forecast(
+        self, *, corridor_id: str, slot_starts: tuple[datetime, ...]
+    ) -> WeatherForecast:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        assert self.forecast is not None
+        return self.forecast
+
+
+def snapshot_payload(snapshot: FrozenSnapshot) -> dict[str, Any]:
+    """Bentuk JSON yang dikirim A2 lewat `SnapshotReaderPort`."""
+    return snapshot.model_dump(mode="json", by_alias=True)
+
+
+def forecast_for(
+    snapshot: FrozenSnapshot,
+    fetched_at: datetime,
+    *,
+    is_demo: bool = False,
+    missing: tuple[int, ...] = (),
+) -> WeatherForecast:
+    """Satu titik per slot. Indeks di `missing` tidak tersedia (`None`, bukan 0)."""
+    points = tuple(
+        WeatherPoint(
+            slot_start=start,
+            upstream_mm=None if i in missing else Decimal("1.5"),
+            downstream_mm=None if i in missing else Decimal("0.5"),
+        )
+        for i, start in enumerate(snapshot.slot_starts)
+    )
+    return WeatherForecast(
+        corridor_id="C-1",
+        source="open-meteo-test",
+        fetched_at=fetched_at,
+        is_demo=is_demo,
+        points=points,
+    )

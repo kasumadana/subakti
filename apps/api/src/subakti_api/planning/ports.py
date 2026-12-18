@@ -9,6 +9,10 @@ A2 menyuntikkan implementasi konkretnya dari lapisan `subakti_api.services`.
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import AwareDatetime
+
+from subakti_api.planning.agent_contracts import WeatherForecast
+
 
 @dataclass(frozen=True, slots=True)
 class DraftSubmission:
@@ -43,6 +47,20 @@ class SnapshotReaderPort(Protocol):
 
     def get_frozen_snapshot(self, *, corridor_id: str, snapshot_id: str) -> dict[str, Any]:
         """Mengembalikan snapshot beku bertipe dict/JSON yang siap diproses solver."""
+        ...
+
+
+@runtime_checkable
+class WeatherPort(Protocol):
+    """Port baca-saja prakiraan cuaca hulu dan hilir (disuntikkan A2 dari adaptor Open-Meteo)."""
+
+    def get_forecast(
+        self, *, corridor_id: str, slot_starts: tuple[AwareDatetime, ...]
+    ) -> WeatherForecast:
+        """Satu titik per slot. Nilai tidak tersedia `None`, bukan 0.
+
+        Gagal dengan `ToolError("WEATHER_UNAVAILABLE")` bila sumber tidak dapat dibaca.
+        """
         ...
 
 

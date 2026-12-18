@@ -8,7 +8,7 @@ sampai C06 disepakati.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from fractions import Fraction
 
@@ -27,13 +27,13 @@ METRIC_DEFINITION_VERSION = "metrics-0.1.0"
 _Q = Decimal("0.0001")
 
 
-def _dec(value: Fraction | int) -> Decimal:
+def dec4(value: Fraction | int) -> Decimal:
     frac = Fraction(value)
     return (Decimal(frac.numerator) / Decimal(frac.denominator)).quantize(_Q)
 
 
 def _ok(value: Fraction | int) -> MetricValue:
-    return MetricValue(value=_dec(value))
+    return MetricValue(value=dec4(value))
 
 
 def _na(reason: str) -> MetricValue:
@@ -83,28 +83,42 @@ def _openings(
     return got if set(got) == expected else None
 
 
+def gate_releases(
+    snapshot: FrozenSnapshot, openings: Mapping[tuple[str, int], int]
+) -> dict[tuple[str, int], Fraction]:
+    """Rilis per (pintu, slot) dalam satuan model: `debit_maks * bukaan / 100`."""
+    return {
+        (g.id, t): Fraction(g.max_discharge.value or 0) * openings[(g.id, t)] / 100
+        for g in snapshot.gates
+        for t in range(len(snapshot.slot_starts))
+    }
+
+
+def zone_loads(
+    snapshot: FrozenSnapshot, releases: Mapping[tuple[str, int], Fraction]
+) -> dict[tuple[str, int], Fraction]:
+    """Beban per (zona, slot): aliran dasar ditambah rilis semua pintu penyuplai zona."""
+    return {
+        (zone.id, t): Fraction(zone.base_flow[t].value or 0)
+        + sum(releases[(g.id, t)] for g in snapshot.gates if g.zone_id == zone.id)
+        for zone in snapshot.zones
+        for t in range(len(snapshot.slot_starts))
+    }
+
+
 class _Side:
     """Hasil hitung satu sisi (awal atau usulan) dari bukaan yang lengkap."""
 
     def __init__(self, snapshot: FrozenSnapshot, openings: dict[tuple[str, int], int]) -> None:
         slots = range(len(snapshot.slot_starts))
-        max_q = {g.id: Fraction(g.max_discharge.value or 0) for g in snapshot.gates}
-        self.peak: dict[str, Fraction] = {}
-        for zone in snapshot.zones:
-            feeders = [g.id for g in snapshot.gates if g.zone_id == zone.id]
-            capacity = Fraction(zone.capacity.value or 0)
-            self.peak[zone.id] = max(
-                100
-                * (
-                    Fraction(zone.base_flow[t].value or 0)
-                    + sum(max_q[g] * openings[(g, t)] / 100 for g in feeders)
-                )
-                / capacity
-                for t in slots
-            )
+        releases = gate_releases(snapshot, openings)
+        loads = zone_loads(snapshot, releases)
+        self.peak: dict[str, Fraction] = {
+            z.id: max(100 * loads[(z.id, t)] / Fraction(z.capacity.value or 0) for t in slots)
+            for z in snapshot.zones
+        }
         self.received: dict[str, Fraction] = {
-            p.id: sum(max_q[p.gate_id] * openings[(p.gate_id, t)] / 100 for t in slots)
-            for p in snapshot.parcels
+            p.id: sum(releases[(p.gate_id, t)] for t in slots) for p in snapshot.parcels
         }
 
 
@@ -136,9 +150,9 @@ def compare_impact(
     peaks = tuple(
         ZonePeak(
             zone_id=z.id,
-            baseline_pct=_dec(before.peak[z.id]),
-            proposed_pct=_dec(after.peak[z.id]),
-            delta_points=_dec(after.peak[z.id] - before.peak[z.id]),
+            baseline_pct=dec4(before.peak[z.id]),
+            proposed_pct=dec4(after.peak[z.id]),
+            delta_points=dec4(after.peak[z.id] - before.peak[z.id]),
         )
         for z in snap.zones
     )
@@ -156,10 +170,10 @@ def compare_impact(
     fulfilment = tuple(
         ParcelFulfilment(
             parcel_id=pid,
-            baseline_ratio=_dec(ratio(before, pid)),
-            proposed_ratio=_dec(ratio(after, pid)),
-            baseline_excess=_dec(excess(before, pid)),
-            proposed_excess=_dec(excess(after, pid)),
+            baseline_ratio=dec4(ratio(before, pid)),
+            proposed_ratio=dec4(ratio(after, pid)),
+            baseline_excess=dec4(excess(before, pid)),
+            proposed_excess=dec4(excess(after, pid)),
         )
         for pid in included
     )

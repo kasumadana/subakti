@@ -68,6 +68,36 @@ class WeatherForecast(FrozenModel):
     points: tuple[WeatherPoint, ...]
 
 
+class SlotZoneLoad(FrozenModel):
+    """Beban zona pada satu slot, persen kapasitas (4 desimal). Bukan probabilitas banjir."""
+
+    zone_id: str
+    slot_start: AwareDatetime
+    load_pct: Decimal
+    exceeds: bool
+
+
+class ParcelBalance(FrozenModel):
+    """Kekurangan dari kebutuhan minimum dan kelebihan di atas batas atas, per petak per slot."""
+
+    parcel_id: str
+    slot_start: AwareDatetime
+    shortfall: Decimal
+    excess: Decimal
+
+
+class RiskAssessment(FrozenModel):
+    """Proyeksi dari jadwal awal. `UNAVAILABLE` bila masukan kurang, tidak pernah 0 karangan."""
+
+    status: Literal["AVAILABLE", "UNAVAILABLE"]
+    reason: str | None = None
+    zone_loads: tuple[SlotZoneLoad, ...] = ()
+    parcel_balances: tuple[ParcelBalance, ...] = ()
+    weather_source: str
+    weather_fetched_at: AwareDatetime
+    weather_is_demo: bool
+
+
 class SolverParams(FrozenModel):
     time_limit_sec: float = 10.0
     seed: int = 0
