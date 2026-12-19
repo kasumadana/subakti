@@ -119,6 +119,54 @@ def test_weather_port_failure_propagates_as_tool_error() -> None:
     assert caught.value.code == "WEATHER_UNAVAILABLE"
 
 
+def test_weather_rejects_demo_when_disallowed_future_fetch_and_negative_mm() -> None:
+    snapshot = mini()
+    fresh = NOW - timedelta(hours=1)
+    demo = forecast_for(snapshot, fresh, is_demo=True)
+    with pytest.raises(ToolError) as caught:
+        fetch_micro_weather(
+            FakeWeather(demo),
+            corridor_id="C-1",
+            snapshot=snapshot,
+            now=NOW,
+            max_age=MAX_AGE,
+            allow_demo=False,
+        )
+    assert caught.value.code == "WEATHER_UNAVAILABLE"
+
+    future = forecast_for(snapshot, NOW + timedelta(minutes=5))
+    with pytest.raises(ToolError) as caught:
+        fetch_micro_weather(
+            FakeWeather(future), corridor_id="C-1", snapshot=snapshot, now=NOW, max_age=MAX_AGE
+        )
+    assert caught.value.code == "WEATHER_UNAVAILABLE"
+
+    neg_up = forecast_for(snapshot, fresh)
+    neg_up = neg_up.model_copy(
+        update={
+            "points": (
+                neg_up.points[0].model_copy(update={"upstream_mm": Decimal("-1")}),
+                *neg_up.points[1:],
+            )
+        }
+    )
+    neg_down = forecast_for(snapshot, fresh)
+    neg_down = neg_down.model_copy(
+        update={
+            "points": (
+                neg_down.points[0].model_copy(update={"downstream_mm": Decimal("-0.5")}),
+                *neg_down.points[1:],
+            )
+        }
+    )
+    for bad in (neg_up, neg_down):
+        with pytest.raises(ToolError) as caught:
+            fetch_micro_weather(
+                FakeWeather(bad), corridor_id="C-1", snapshot=snapshot, now=NOW, max_age=MAX_AGE
+            )
+        assert caught.value.code == "WEATHER_UNAVAILABLE"
+
+
 # --- assess_flood_and_crop_risk ---------------------------------------------------------------
 
 
@@ -233,17 +281,21 @@ def test_from_checked_rejects_a_solve_result_that_is_not_a_candidate() -> None:
 
 
 def test_next_solver_params_table() -> None:
-    prev = SolverParams(time_limit_sec=10.0, seed=3)
+    prev = SolverParams(time_limit_sec=3.0, seed=3)
     snapshot = mini()
     unknown = solve_result("UNKNOWN", reason="TIME_LIMIT")
     assert next_solver_params(prev, solved=unknown, validation=None) == SolverParams(
-        time_limit_sec=20.0, seed=4
+        time_limit_sec=6.0, seed=4
     )
+    capped = next_solver_params(
+        SolverParams(time_limit_sec=6.0, seed=4), solved=unknown, validation=None
+    )
+    assert capped == SolverParams(time_limit_sec=6.0, seed=5)
 
     rejected = solve_result("FEASIBLE", (proposed(70),))
     invalid = validate_hydraulic_plan(snapshot, rejected)
     assert next_solver_params(prev, solved=rejected, validation=invalid) == SolverParams(
-        time_limit_sec=10.0, seed=4
+        time_limit_sec=3.0, seed=4
     )
 
     accepted = solve_result("OPTIMAL", (proposed(60),))

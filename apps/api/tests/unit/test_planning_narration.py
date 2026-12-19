@@ -23,9 +23,11 @@ from subakti_api.planning.agent_contracts import (
     ValidatedCandidate,
 )
 from subakti_api.planning.narration import (
+    DEFAULT_CLARIFICATION_QUESTION,
     build_decision_facts,
     compose_rationales,
     resolve_goal,
+    sanitize_clarification,
     template_rationales,
 )
 from subakti_api.planning.tools import (
@@ -137,6 +139,7 @@ def _bad_outputs() -> list[tuple[GateRationale, ...]]:
         (GateRationale(gate_id="G-1", text="a" * 281),),  # terlalu panjang
         (GateRationale(gate_id="G-1", text="baris satu\nbaris dua"),),  # banyak baris
         (GateRationale(gate_id="G-1", text=""),),  # kosong
+        (GateRationale(gate_id="G-1", text="   "),),  # spasi saja
     ]
 
 
@@ -249,3 +252,23 @@ def test_compose_appends_feasible_and_demo_disclosures_to_accepted_model_text() 
     assert item.text.startswith("Bukaan dijaga di batas aman zona hilir.")
     assert "belum terbukti optimal" in item.text
     assert "DEMO" in item.text
+
+
+def test_compose_falls_back_when_disclosures_push_rationale_over_limit() -> None:
+    facts = _facts(solver_status="FEASIBLE", weather_is_demo=True)
+    too_long_with_notes = (GateRationale(gate_id="G-1", text="a" * 260),)
+    assert compose_rationales(
+        ScriptedModel(rationales=too_long_with_notes), facts
+    ) == template_rationales(facts)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("   \n\t  ", DEFAULT_CLARIFICATION_QUESTION),
+        ("Sudah optimal dan siap diterbitkan?", DEFAULT_CLARIFICATION_QUESTION),
+        ("  Tanggal   berapa?  ", "Tanggal berapa?"),
+    ],
+)
+def test_sanitize_clarification(raw: str, expected: str) -> None:
+    assert sanitize_clarification(raw) == expected

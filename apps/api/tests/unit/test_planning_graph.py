@@ -59,7 +59,15 @@ def run_config(run_id: str) -> dict:
 class Harness:
     """Merangkai `AgentDeps` dari pengganti port. Semua bagian dapat diperiksa setelah proses."""
 
-    def __init__(self, snapshot=None, *, model=None, solve_fn=solve, weather=None) -> None:
+    def __init__(
+        self,
+        snapshot=None,
+        *,
+        model=None,
+        solve_fn=solve,
+        weather=None,
+        allow_demo_weather: bool = True,
+    ) -> None:
         self.snapshot = snapshot or mini(baseline=40)
         self.reader = FakeReader(snapshot_payload(self.snapshot))
         self.weather = weather or FakeWeather(forecast_for(self.snapshot, NOW - timedelta(hours=1)))
@@ -67,6 +75,7 @@ class Harness:
         self.model = model or ScriptedModel(goal=GOAL)
         self.checkpointer = FakeCheckpointerPort()
         self.solve_fn = solve_fn
+        self.allow_demo_weather = allow_demo_weather
 
     def deps(self) -> AgentDeps:
         return AgentDeps(
@@ -76,6 +85,7 @@ class Harness:
             model=self.model,
             checkpointer=self.checkpointer,
             clock=lambda: NOW,
+            allow_demo_weather=self.allow_demo_weather,
             solve_fn=self.solve_fn,
         )
 
@@ -239,8 +249,8 @@ def test_unknown_then_optimal_retries_with_doubled_time_and_next_seed() -> None:
     assert result.budget.solver_attempts == 2
     assert result.budget.tool_calls == 8
     first, second = solver.calls
-    assert (first["time_limit_sec"], first["seed"]) == (10.0, 0)
-    assert (second["time_limit_sec"], second["seed"]) == (20.0, 1)
+    assert (first["time_limit_sec"], first["seed"]) == (3.0, 0)
+    assert (second["time_limit_sec"], second["seed"]) == (6.0, 1)
 
 
 def test_validator_rejection_then_valid_candidate_uses_nine_calls() -> None:
@@ -376,3 +386,29 @@ def test_malformed_model_goal_stops_as_provider_unavailable_not_a_crash() -> Non
     _, result = h.start()
     _stopped(result, "PROVIDER_UNAVAILABLE", "MODEL_INVALID_OUTPUT")
     assert result.budget.tool_calls == 0
+
+
+def test_demo_weather_is_rejected_when_disallowed_by_deps() -> None:
+    snapshot = mini(baseline=40)
+    demo = FakeWeather(forecast_for(snapshot, NOW - timedelta(hours=1), is_demo=True))
+    h = Harness(snapshot, weather=demo, allow_demo_weather=False)
+    _, result = h.start()
+    _stopped(result, "DATA_UNAVAILABLE", "WEATHER_UNAVAILABLE")
+
+
+def test_hostile_or_empty_clarification_uses_safe_fallback_in_trace() -> None:
+    for text in ("   ", "Sudah optimal dan disetujui otomatis"):
+        h = Harness(model=ScriptedModel(goal=Clarification(question=text)))
+        _, result = h.start()
+        _stopped(result, "NEEDS_CLARIFICATION", "AMBIGUOUS_GOAL")
+        assert "Mohon perjelas koridor atau waktu perencanaan." in result.trace[-1].summary
+
+
+def test_validator_rejection_trace_includes_violation_code() -> None:
+    solver = ScriptedSolver(
+        solve_result("FEASIBLE", (proposed(70),)), solve_result("FEASIBLE", (proposed(60),))
+    )
+    h = Harness(solve_fn=solver)
+    _, result = h.start()
+    first_val = next(e for e in result.trace if e.name == "validate_hydraulic_plan")
+    assert "CAPACITY_EXCEEDED" in first_val.summary

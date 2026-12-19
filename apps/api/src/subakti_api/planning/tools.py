@@ -13,6 +13,7 @@ from fractions import Fraction
 from pydantic import ValidationError
 
 from subakti_api.planning.agent_contracts import (
+    MAX_SOLVER_TIME_LIMIT_SEC,
     GateRationale,
     ParcelBalance,
     RiskAssessment,
@@ -62,10 +63,22 @@ def fetch_micro_weather(
     snapshot: FrozenSnapshot,
     now: datetime,
     max_age: timedelta,
+    allow_demo: bool = True,
 ) -> WeatherForecast:
     forecast = port.get_forecast(corridor_id=corridor_id, slot_starts=snapshot.slot_starts)
     covered = tuple(p.slot_start for p in forecast.points)
-    if forecast.corridor_id != corridor_id or covered != snapshot.slot_starts:
+    has_negative = any(
+        (p.upstream_mm is not None and p.upstream_mm < 0)
+        or (p.downstream_mm is not None and p.downstream_mm < 0)
+        for p in forecast.points
+    )
+    if (
+        forecast.corridor_id != corridor_id
+        or covered != snapshot.slot_starts
+        or (forecast.is_demo and not allow_demo)
+        or forecast.fetched_at > now
+        or has_negative
+    ):
         raise ToolError("WEATHER_UNAVAILABLE")
     if now - forecast.fetched_at > max_age:
         raise ToolError("WEATHER_STALE")
@@ -160,7 +173,10 @@ def next_solver_params(
     """
     if solved.status == "UNKNOWN":
         return prev.model_copy(
-            update={"time_limit_sec": prev.time_limit_sec * 2, "seed": prev.seed + 1}
+            update={
+                "time_limit_sec": min(prev.time_limit_sec * 2, MAX_SOLVER_TIME_LIMIT_SEC),
+                "seed": prev.seed + 1,
+            }
         )
     if validation is not None and validation.status == "INVALID":
         return prev.model_copy(update={"seed": prev.seed + 1})

@@ -22,6 +22,7 @@ from subakti_api.planning.contracts import (
 
 MAX_TOOL_CALLS = 10
 MAX_SOLVER_ATTEMPTS = 3
+MAX_SOLVER_TIME_LIMIT_SEC = 6.0
 # Setelah optimasi masih wajib: validasi, dampak dan permintaan persetujuan.
 RESERVED_AFTER_OPTIMIZE = 3
 
@@ -132,7 +133,7 @@ class RiskAssessment(FrozenModel):
 
 
 class SolverParams(FrozenModel):
-    time_limit_sec: float = 10.0
+    time_limit_sec: float = 3.0
     seed: int = 0
     change_weight: int = 2
     margin_weight: int = 1

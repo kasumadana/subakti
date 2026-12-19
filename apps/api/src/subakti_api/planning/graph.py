@@ -48,6 +48,7 @@ from subakti_api.planning.narration import (
     build_decision_facts,
     compose_rationales,
     resolve_goal,
+    sanitize_clarification,
     template_rationales,
 )
 from subakti_api.planning.ports import (
@@ -70,7 +71,6 @@ from subakti_api.planning.tools import (
 )
 from subakti_api.planning.validator import input_blocker
 
-MAX_QUESTION_CHARS = 280
 CANDIDATE_STATUSES = ("OPTIMAL", "FEASIBLE")
 
 
@@ -111,6 +111,7 @@ class AgentDeps:
     clock: Callable[[], datetime]
     # Placeholder berlabel sampai C11 menetapkan batas usia prakiraan per sumber.
     weather_max_age: timedelta = timedelta(hours=3)
+    allow_demo_weather: bool = True
     solve_fn: Callable[..., SolveResult] = solve
 
 
@@ -182,7 +183,7 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
                 reason=decision.reason,
             )
         if isinstance(decision, Clarification):
-            question = " ".join(decision.question.split())[:MAX_QUESTION_CHARS]
+            question = sanitize_clarification(decision.question)
             return step.update(
                 f"perlu klarifikasi: {question}",
                 status="STOPPED",
@@ -232,6 +233,7 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
                 snapshot=_snapshot(state),
                 now=deps.clock(),
                 max_age=deps.weather_max_age,
+                allow_demo=deps.allow_demo_weather,
             )
         except ToolError as error:
             return step.update(
@@ -280,7 +282,13 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
         budget = step.budget.spend()
         solved = SolveResult.model_validate(state["solved"])
         validation = validate_hydraulic_plan(_snapshot(state), solved)
-        summary = f"hasil {validation.status}, {len(validation.violations)} pelanggaran"
+        if validation.violations:
+            codes = ", ".join(dict.fromkeys(v.code for v in validation.violations))
+            summary = (
+                f"hasil {validation.status}, {len(validation.violations)} pelanggaran ({codes})"
+            )
+        else:
+            summary = f"hasil {validation.status}, 0 pelanggaran"
         return step.update(summary, budget=budget, validation=_dump(validation))
 
     def evaluate_impact(state: AgentState) -> dict[str, Any]:
@@ -321,6 +329,13 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
                 status="STOPPED",
                 outcome="BUDGET_EXHAUSTED",
                 reason="SOLVER_BUDGET",
+            )
+        if following.fingerprint(snapshot_hash(_snapshot(state))) in step.budget.seen_params:
+            return step.update(
+                "parameter solver identik sudah dicoba",
+                status="STOPPED",
+                outcome="BUDGET_EXHAUSTED",
+                reason="REPEATED_SOLVER_PARAMS",
             )
         return step.update(
             f"percobaan ulang: batas waktu {following.time_limit_sec:g} dtk, seed {following.seed}",
@@ -370,7 +385,9 @@ def build_graph(deps: AgentDeps) -> CompiledStateGraph:
                 "run_id": state["run_id"],
                 "version_id": receipt["version_id"],
                 "revision": receipt["revision"],
-                "candidate_hash": state["candidate"]["validation"]["candidate_hash"],
+                "candidate_hash": ValidatedCandidate.model_validate(
+                    state["candidate"]
+                ).validation.candidate_hash,
             }
         )
         return {"decision": decision}

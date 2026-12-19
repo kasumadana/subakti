@@ -28,8 +28,17 @@ from subakti_api.planning.ports import PlannerModelPort
 from subakti_api.planning.tools import baseline_openings
 
 MAX_RATIONALE_CHARS = 280
+DEFAULT_CLARIFICATION_QUESTION = "Mohon perjelas koridor atau waktu perencanaan."
 # Klaim yang hanya boleh datang dari sistem: kandidat berlabel layak/optimal, persetujuan, terbit.
 _CLAIM = re.compile(r"optimal|setuju|final|terbit|publik|otomatis", re.IGNORECASE)
+
+
+def sanitize_clarification(question: str) -> str:
+    """Bersihkan teks pertanyaan model sebelum masuk ke jejak."""
+    clean = " ".join(question.split())
+    if not clean or _CLAIM.search(clean):
+        return DEFAULT_CLARIFICATION_QUESTION
+    return clean[:MAX_RATIONALE_CHARS]
 
 
 def resolve_goal(model: PlannerModelPort, instruction: str, context: GoalContext) -> GoalDecision:
@@ -124,8 +133,10 @@ def _disclosures(facts: DecisionFacts) -> list[str]:
 def _acceptable(drafted: tuple[GateRationale, ...], facts: DecisionFacts) -> bool:
     if sorted(r.gate_id for r in drafted) != sorted(g.gate_id for g in facts.gates):
         return False
+    suffix_len = sum(len(note) + 1 for note in _disclosures(facts))
     return all(
-        0 < len(r.text) <= MAX_RATIONALE_CHARS
+        0 < len(r.text.strip())
+        and len(r.text) + suffix_len <= MAX_RATIONALE_CHARS
         and "\n" not in r.text
         and "\r" not in r.text
         and not any(ch.isdigit() for ch in r.text)
