@@ -11,7 +11,7 @@ import pytest
 from conftest import MissingCapacity, mini, proposed
 
 from subakti_api.planning.contracts import Measured, candidate_hash, snapshot_hash
-from subakti_api.planning.validator import validate
+from subakti_api.planning.validator import input_blocker, validate
 
 
 def codes(result) -> list[str]:
@@ -192,3 +192,32 @@ def test_result_carries_hashes_of_what_was_checked() -> None:
     assert result.input_snapshot_hash == snapshot_hash(snap)
     assert result.candidate_hash == candidate_hash(cand)
     assert result.validator_version
+
+
+# --- Triase masukan bersama (dipakai validator, solver dan metrik) ----------------------------
+
+
+def test_input_blocker_is_none_for_a_processable_snapshot() -> None:
+    assert input_blocker(mini()) is None
+
+
+def test_input_blocker_reports_model_invalid_for_snapshot_without_gates_or_slots() -> None:
+    for snapshot in (mini(gates=False), mini(slots=False)):
+        blocker = input_blocker(snapshot)
+        assert blocker is not None
+        assert blocker.reason == "MODEL_INVALID"
+        assert [v.code for v in blocker.violations] == ["MODEL_INVALID"]
+
+
+def test_input_blocker_prefers_invalid_capacity_over_missing_data() -> None:
+    missing_flow = Measured(value=None, missing_reason="NOT_REPORTED")
+    blocker = input_blocker(mini(capacity=Measured(value=0), base_flow=missing_flow))
+    assert blocker is not None
+    assert blocker.reason == "INVALID_CAPACITY"
+    assert {v.code for v in blocker.violations} == {"INVALID_CAPACITY", "INSUFFICIENT_DATA"}
+
+
+def test_input_blocker_reports_insufficient_data_for_missing_value() -> None:
+    blocker = input_blocker(mini(capacity=MissingCapacity))
+    assert blocker is not None
+    assert blocker.reason == "INSUFFICIENT_DATA"

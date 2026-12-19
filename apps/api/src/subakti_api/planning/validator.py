@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 from fractions import Fraction
+from typing import Literal, NamedTuple
 
 from subakti_api.planning.contracts import (
     Allocation,
@@ -107,6 +108,29 @@ def data_problems(snapshot: FrozenSnapshot) -> list[Violation]:
     return out
 
 
+class InputBlocker(NamedTuple):
+    """Sebab tunggal masukan tak dapat diproses, beserta pelanggaran yang menjelaskannya."""
+
+    reason: Literal["MODEL_INVALID", "INVALID_CAPACITY", "INSUFFICIENT_DATA"]
+    violations: tuple[Violation, ...]
+
+
+def input_blocker(snapshot: FrozenSnapshot) -> InputBlocker | None:
+    """Triase masukan bersama validator, solver dan metrik. `None` berarti layak diproses.
+
+    Kapasitas tidak sah didahulukan dari data kosong agar ketiganya menyebut sebab yang sama.
+    """
+    if not snapshot.gates or not snapshot.slot_starts:
+        return InputBlocker("MODEL_INVALID", (Violation(code="MODEL_INVALID"),))
+    problems = data_problems(snapshot)
+    if not problems:
+        return None
+    invalid_capacity = any(v.code == "INVALID_CAPACITY" for v in problems)
+    return InputBlocker(
+        "INVALID_CAPACITY" if invalid_capacity else "INSUFFICIENT_DATA", tuple(problems)
+    )
+
+
 def _on_grid(opening: int) -> bool:
     return 0 <= opening <= 100 and opening % GRID_STEP == 0
 
@@ -115,12 +139,9 @@ def validate(snapshot: FrozenSnapshot, allocations: Iterable[Allocation]) -> Val
     """Periksa kandidat terhadap masukan beku. Mengembalikan semua pelanggaran."""
     candidate = tuple(allocations)
 
-    if not snapshot.gates or not snapshot.slot_starts:
-        return _finish(snapshot, candidate, [Violation(code="MODEL_INVALID")], unavailable=True)
-
-    problems = data_problems(snapshot)
-    if problems:
-        return _finish(snapshot, candidate, problems, unavailable=True)
+    blocker = input_blocker(snapshot)
+    if blocker is not None:
+        return _finish(snapshot, candidate, list(blocker.violations), unavailable=True)
 
     violations: list[Violation] = []
     slots = snapshot.slot_starts
