@@ -37,6 +37,7 @@ class DataIssueCode(StrEnum):
     WEATHER_DATA_PARTIAL = "WEATHER_DATA_PARTIAL"
     WEATHER_DATA_MISSING = "WEATHER_DATA_MISSING"
     MISSING_ZONE_CAPACITY = "MISSING_ZONE_CAPACITY"
+    MISSING_ZONE_BASE_FLOW = "MISSING_ZONE_BASE_FLOW"
     MISSING_RETENTION_PARAMS = "MISSING_RETENTION_PARAMS"
     MISSING_GATE_DISCHARGE = "MISSING_GATE_DISCHARGE"
     MISSING_PARCEL_DEMAND = "MISSING_PARCEL_DEMAND"
@@ -46,6 +47,31 @@ class DataIssueCode(StrEnum):
 class QuantityOut(BaseModel):
     value: float
     unit: str
+
+
+class NullableQuantityOut(BaseModel):
+    value: float | None = None
+    unit: str
+    missing_reason: str | None = Field(default=None, alias="missingReason")
+
+    model_config = {"populate_by_name": True}
+
+
+class SourceSupplyOut(BaseModel):
+    zone_id: str = Field(alias="zoneId")
+    inflow_by_slot: list[float] | None = Field(default=None, alias="inflowBySlot")
+    missing_reason: str | None = Field(default=None, alias="missingReason")
+
+    model_config = {"populate_by_name": True}
+
+
+class ZoneBaseFlowOut(BaseModel):
+    value: float | None = None
+    unit: str
+    includes_runoff: bool = Field(default=False, alias="includesRunoff")
+    missing_reason: str | None = Field(default=None, alias="missingReason")
+
+    model_config = {"populate_by_name": True}
 
 
 class CorridorSummaryOut(BaseModel):
@@ -167,7 +193,7 @@ class SnapshotZoneOut(BaseModel):
     name: str
     zone_type: str = Field(alias="zoneType")
     safe_capacity: QuantityOut | None = Field(default=None, alias="safeCapacity")
-    base_flow: QuantityOut | None = Field(default=None, alias="baseFlow")
+    base_flow: ZoneBaseFlowOut | None = Field(default=None, alias="baseFlow")
     retention: ZoneRetentionOut | None = None
     missing_reason: str | None = Field(default=None, alias="missingReason")
     geometry: dict[str, Any] | None = None
@@ -224,6 +250,8 @@ class SnapshotTopologyOut(BaseModel):
     geometry_mode: str = Field(alias="geometryMode")
     unit_basis: UnitBasis = Field(alias="unitBasis")
     decision_step_pct: int = Field(default=10, alias="decisionStepPct")
+    source_supply: SourceSupplyOut | None = Field(default=None, alias="sourceSupply")
+    runoff_coefficient: NullableQuantityOut = Field(alias="runoffCoefficient")
     zones: list[SnapshotZoneOut]
     gates: list[SnapshotGateOut]
     parcels: list[SnapshotParcelOut]

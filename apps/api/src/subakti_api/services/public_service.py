@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from subakti_api.config import settings
 from subakti_api.errors import ApiError
 from subakti_api.schemas.public import (
     PublicCorridorInfo,
@@ -18,6 +17,7 @@ from subakti_api.schemas.public import (
     PublicScheduleSlot,
 )
 from subakti_api.schemas.snapshot import WeatherFreshness
+from subakti_api.services.weather import evaluate_weather_freshness
 
 # Public slug aliases agreed in C12 (BE-01 Section 6).
 PUBLIC_SLUG_ALIASES: dict[str, str] = {
@@ -33,35 +33,37 @@ def _resolve_public_freshness(
     now: datetime,
     publication_mode: str = "DEMO",
 ) -> WeatherFreshness:
-    conditions = ["corridor_id = :corridor_id"]
-    if publication_mode == "OPERATIONAL":
-        conditions.append("NOT (source = 'SYNTHETIC_FIXTURE' AND freshness = 'FRESH')")
-    where_clause = " AND ".join(conditions)
+    isolation_session_id = "" if publication_mode == "OPERATIONAL" else "demo-baseline"
     wx = (
         db.execute(
             text(
-                f"""
-                SELECT fetched_at, freshness
+                """
+                SELECT fetched_at, freshness, source
                 FROM weather_snapshots
-                WHERE {where_clause}
+                WHERE corridor_id = :corridor_id
+                  AND mode = :mode
+                  AND isolation_session_id = :isolation_session_id
                 ORDER BY fetched_at DESC, id DESC
                 LIMIT 1
                 """
             ),
-            {"corridor_id": corridor_id},
+            {
+                "corridor_id": corridor_id,
+                "mode": publication_mode,
+                "isolation_session_id": isolation_session_id,
+            },
         )
         .mappings()
         .first()
     )
     if wx is not None:
-        if wx["freshness"] == "UNKNOWN":
-            return WeatherFreshness.UNAVAILABLE
-        age = now.astimezone(UTC) - wx["fetched_at"].astimezone(UTC)
-        if wx["freshness"] == "STALE" or age > timedelta(
-            minutes=settings.weather_stale_threshold_minutes
-        ):
-            return WeatherFreshness.STALE
-        return WeatherFreshness.FRESH
+        freshness, _ = evaluate_weather_freshness(
+            db_freshness=wx["freshness"],
+            fetched_at=wx["fetched_at"],
+            now=now,
+            source=wx["source"],
+        )
+        return freshness
 
     if stored_freshness in {f.value for f in WeatherFreshness}:
         return WeatherFreshness(stored_freshness)
@@ -93,6 +95,32 @@ def _extract_allowlisted_schedule(raw_schedule: Any) -> list[PublicScheduleSlot]
     return slots
 
 
+def _unpublished_response(
+    *,
+    corridor_info: PublicCorridorInfo,
+    freshness: WeatherFreshness,
+) -> PublicCorridorResponse:
+    return PublicCorridorResponse(
+        schemaVersion="0.3.0",
+        corridor=corridor_info,
+        publicationState=PublicPublicationState.UNPUBLISHED,
+        versionNumber=None,
+        effectiveFrom=None,
+        publishedAt=None,
+        source="NONE",
+        executionKind="NONE",
+        freshness=freshness,
+        modelStatus=PublicModelStatus(
+            code="NO_ACTIVE_SCHEDULE",
+            note="Belum ada jadwal final yang dipublikasikan untuk koridor ini.",
+        ),
+        geometryMode="SCHEMATIC_ONLY",
+        schedule=None,
+        curatedSummary=None,
+        usageNotice="Informasi publik koridor; belum ada jadwal final aktif.",
+    )
+
+
 def get_public_corridor_status(
     db: Session,
     *,
@@ -102,9 +130,12 @@ def get_public_corridor_status(
     """Return strict allowlisted public corridor projection without authentication.
 
     Rules (06-API-CONTRACT.md, 08-SECURITY-OPS.md, BE-01.md C12):
-    - Only exposes active `PUBLISHED` rows from `OPERATIONAL` (isolation_session_id = '')
-      or the static `DEMO` poster baseline (`isolation_session_id = 'demo-baseline'`).
-    - If `active_version_id` is set, strictly requires `schedule_versions.status = 'FINAL'`.
+    - Checks `OPERATIONAL` (`isolation_session_id = ''`) first without filtering
+      `publication_state`: if an operational row exists, it MUST be `PUBLISHED` with
+      a linked `FINAL` `schedule_versions` row; otherwise returns `UNPUBLISHED`
+      (NEVER falls back to `DEMO` `demo-baseline`).
+    - Only when NO operational row exists does it serve the static `DEMO` poster
+      baseline (`isolation_session_id = 'demo-baseline'`).
     - Never leaks `SANDBOX`, per-session `DEMO`, `DRAFT`, `REJECTED`, operator contacts,
       internal user IDs, or raw notes.
     """
@@ -131,8 +162,13 @@ def get_public_corridor_status(
         )
 
     current_time = now or datetime.now(UTC)
+    corridor_info = PublicCorridorInfo(
+        name=corridor["name"],
+        publicSlug=corridor["public_slug"],
+        timezone=corridor["timezone"],
+    )
 
-    pub = (
+    ops_pub = (
         db.execute(
             text(
                 """
@@ -142,19 +178,13 @@ def get_public_corridor_status(
                     cp.active_version_id,
                     cp.published_at,
                     cp.public_payload_projection_json,
-                    sv.version_number AS linked_version_number
+                    sv.version_number AS linked_version_number,
+                    sv.status AS linked_version_status
                 FROM corridor_publications cp
                 LEFT JOIN schedule_versions sv ON sv.id = cp.active_version_id
                 WHERE cp.corridor_id = :corridor_id
-                  AND cp.publication_state = 'PUBLISHED'
-                  AND (
-                      (cp.mode = 'OPERATIONAL' AND cp.isolation_session_id = '')
-                      OR (cp.mode = 'DEMO' AND cp.isolation_session_id = 'demo-baseline')
-                  )
-                  AND (cp.active_version_id IS NULL OR sv.status = 'FINAL')
-                ORDER BY
-                    CASE WHEN cp.mode = 'OPERATIONAL' THEN 0 ELSE 1 END ASC,
-                    cp.published_at DESC
+                  AND cp.mode = 'OPERATIONAL'
+                  AND cp.isolation_session_id = ''
                 LIMIT 1
                 """
             ),
@@ -164,39 +194,59 @@ def get_public_corridor_status(
         .first()
     )
 
-    corridor_info = PublicCorridorInfo(
-        name=corridor["name"],
-        publicSlug=corridor["public_slug"],
-        timezone=corridor["timezone"],
-    )
-
-    if not pub:
-        freshness = _resolve_public_freshness(
-            db,
-            corridor_id=corridor["id"],
-            stored_freshness=None,
-            now=current_time,
-            publication_mode="OPERATIONAL",
+    if ops_pub is not None:
+        is_valid_ops_final = (
+            ops_pub["publication_state"] == "PUBLISHED"
+            and ops_pub["active_version_id"] is not None
+            and ops_pub["linked_version_status"] == "FINAL"
         )
-        return PublicCorridorResponse(
-            schemaVersion="0.3.0",
-            corridor=corridor_info,
-            publicationState=PublicPublicationState.UNPUBLISHED,
-            versionNumber=None,
-            effectiveFrom=None,
-            publishedAt=None,
-            source="NONE",
-            executionKind="NONE",
-            freshness=freshness,
-            modelStatus=PublicModelStatus(
-                code="NO_ACTIVE_SCHEDULE",
-                note="Belum ada jadwal final yang dipublikasikan untuk koridor ini.",
-            ),
-            geometryMode="SCHEMATIC_ONLY",
-            schedule=None,
-            curatedSummary=None,
-            usageNotice="Informasi publik koridor; belum ada jadwal final aktif.",
+        if not is_valid_ops_final:
+            freshness = _resolve_public_freshness(
+                db,
+                corridor_id=corridor["id"],
+                stored_freshness=None,
+                now=current_time,
+                publication_mode="OPERATIONAL",
+            )
+            return _unpublished_response(corridor_info=corridor_info, freshness=freshness)
+        pub = ops_pub
+    else:
+        pub = (
+            db.execute(
+                text(
+                    """
+                    SELECT
+                        cp.mode,
+                        cp.publication_state,
+                        cp.active_version_id,
+                        cp.published_at,
+                        cp.public_payload_projection_json,
+                        sv.version_number AS linked_version_number,
+                        sv.status AS linked_version_status
+                    FROM corridor_publications cp
+                    LEFT JOIN schedule_versions sv ON sv.id = cp.active_version_id
+                    WHERE cp.corridor_id = :corridor_id
+                      AND cp.mode = 'DEMO'
+                      AND cp.isolation_session_id = 'demo-baseline'
+                      AND cp.publication_state = 'PUBLISHED'
+                      AND (cp.active_version_id IS NULL OR sv.status = 'FINAL')
+                    LIMIT 1
+                    """
+                ),
+                {"corridor_id": corridor["id"]},
+            )
+            .mappings()
+            .first()
         )
+        if not pub:
+            freshness = _resolve_public_freshness(
+                db,
+                corridor_id=corridor["id"],
+                stored_freshness=None,
+                now=current_time,
+                publication_mode="OPERATIONAL",
+            )
+            return _unpublished_response(corridor_info=corridor_info, freshness=freshness)
 
     raw = pub["public_payload_projection_json"] or {}
     model_status_raw = raw.get("modelStatus") if isinstance(raw.get("modelStatus"), dict) else {}

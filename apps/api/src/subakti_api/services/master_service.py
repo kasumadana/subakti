@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -35,15 +34,8 @@ from subakti_api.schemas.master import (
     ZoneOut,
     ZoneUpdateRequest,
 )
+from subakti_api.services._parsing import to_float as _to_float
 from subakti_api.services.auth_service import AuthenticatedSession
-
-
-def _to_float(val: Any) -> float | None:
-    if val is None:
-        return None
-    if isinstance(val, Decimal):
-        return float(val)
-    return float(val)
 
 
 def _row_to_zone(row: dict[str, Any]) -> ZoneOut:

@@ -9,6 +9,7 @@ class SolverStatus(StrEnum):
     INFEASIBLE = "INFEASIBLE"
     MODEL_INVALID = "MODEL_INVALID"
     UNKNOWN = "UNKNOWN"
+    # API/run-level status only; DB schedule_revisions stores executed solver statuses.
     NOT_RUN = "NOT_RUN"
 
 

@@ -1,12 +1,11 @@
-"""Multi-corridor listing, frozen snapshot, and weather refresh endpoints."""
+"""Multi-corridor listing, read-only frozen snapshot, and weather refresh endpoints."""
 
 from __future__ import annotations
 
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, Query, Response
 
 from subakti_api.auth.dependencies import (
     DbSession,
@@ -14,8 +13,6 @@ from subakti_api.auth.dependencies import (
     ensure_corridor_access,
     get_current_session,
 )
-from subakti_api.errors import ApiError
-from subakti_api.schemas.auth import SessionMode
 from subakti_api.schemas.snapshot import (
     CorridorListResponse,
     CorridorSnapshotResponse,
@@ -23,7 +20,7 @@ from subakti_api.schemas.snapshot import (
 )
 from subakti_api.services.auth_service import AuthenticatedSession
 from subakti_api.services.snapshot_service import build_corridor_snapshot, list_corridors
-from subakti_api.services.weather import fetch_and_store_weather
+from subakti_api.services.weather import refresh_corridor_weather_snapshot
 
 CurrentSession = Annotated[AuthenticatedSession, Depends(get_current_session)]
 
@@ -36,34 +33,33 @@ router = APIRouter(prefix="/api/v1/corridors", tags=["corridors-snapshot"])
     summary="Daftar koridor dalam cakupan sesi terautentikasi",
 )
 def get_corridors(
+    response: Response,
     session: CurrentSession,
     db: DbSession,
 ) -> CorridorListResponse:
+    response.headers["Cache-Control"] = "private, no-store"
     return list_corridors(db, session=session)
 
 
 @router.get(
     "/{corridor_id}/snapshot",
     response_model=CorridorSnapshotResponse,
-    summary="Susun frozen snapshot koridor lengkap beserta evaluasi dataIssues",
+    summary="Susun frozen snapshot koridor (read-only) beserta evaluasi dataIssues",
 )
 def get_corridor_snapshot(
     corridor_id: str,
+    response: Response,
     session: CurrentSession,
     db: DbSession,
     horizon_date: Annotated[date | None, Query(alias="horizonDate")] = None,
-    refresh_weather: Annotated[bool, Query(alias="refreshWeather")] = False,
 ) -> CorridorSnapshotResponse:
-    if refresh_weather:
-        ensure_coordinator(corridor_id, session)
-    else:
-        ensure_corridor_access(corridor_id, session)
+    ensure_corridor_access(corridor_id, session)
+    response.headers["Cache-Control"] = "private, no-store"
     return build_corridor_snapshot(
         db,
         corridor_id=corridor_id,
         session=session,
         horizon_date=horizon_date,
-        refresh_weather=refresh_weather,
     )
 
 
@@ -74,38 +70,18 @@ def get_corridor_snapshot(
 )
 def refresh_corridor_weather(
     corridor_id: str,
+    response: Response,
     session: CurrentSession,
     db: DbSession,
     horizon_date: Annotated[date | None, Query(alias="horizonDate")] = None,
     use_fixture: Annotated[bool, Query(alias="useFixture")] = False,
 ) -> WeatherSnapshotOut:
     ensure_coordinator(corridor_id, session)
-    if use_fixture and session.mode == SessionMode.OPERATIONAL:
-        raise ApiError(
-            status_code=403,
-            code="FORBIDDEN_SCOPE",
-            message="Fixture cuaca sintetis tidak diizinkan pada mode OPERATIONAL.",
-        )
-    corridor = (
-        db.execute(
-            text("SELECT timezone FROM corridors WHERE id = :corridor_id"),
-            {"corridor_id": corridor_id},
-        )
-        .mappings()
-        .first()
-    )
-    if not corridor:
-        raise ApiError(
-            status_code=404,
-            code="CORRIDOR_NOT_FOUND",
-            message=f"Koridor '{corridor_id}' tidak ditemukan.",
-        )
-
-    return fetch_and_store_weather(
+    response.headers["Cache-Control"] = "private, no-store"
+    return refresh_corridor_weather_snapshot(
         db,
         corridor_id=corridor_id,
-        tz_name=corridor["timezone"],
+        session=session,
         horizon_date=horizon_date,
         use_fixture=use_fixture,
-        allow_fixture_fallback=True,
     )
