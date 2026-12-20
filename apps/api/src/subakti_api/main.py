@@ -14,12 +14,17 @@ from subakti_api.errors import (
     validation_error_handler,
 )
 from subakti_api.routers.auth import router as auth_router
+from subakti_api.routers.corridors import router as corridors_router
 from subakti_api.routers.master import router as master_router
+from subakti_api.routers.public import router as public_router
 
 app = FastAPI(
     title="Subakti API",
-    version="0.2.0",
-    description="Backend API Subakti — F01 Autentikasi/RBAC dan F02 Master Data Berversi + Audit.",
+    version="0.3.0",
+    description=(
+        "Backend API Subakti — F01 Autentikasi/RBAC, F02 Master Data Berversi, "
+        "F03 Snapshot & Adapter Cuaca Open-Meteo, serta F12 Proyeksi Publik Anonim."
+    ),
 )
 
 app.add_middleware(
@@ -46,7 +51,9 @@ app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 
 app.include_router(auth_router)
+app.include_router(corridors_router)
 app.include_router(master_router)
+app.include_router(public_router)
 
 
 @app.get("/healthz", tags=["system"])

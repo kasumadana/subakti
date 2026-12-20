@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     auth_session_ttl_minutes: int = 480
     demo_login_enabled: bool = True
     open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
+    open_meteo_timeout_seconds: float = 8.0
+    weather_stale_threshold_minutes: int = 90
 
     @property
     def cors_origins_list(self) -> list[str]:
