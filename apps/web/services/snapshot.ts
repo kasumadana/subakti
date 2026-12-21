@@ -27,7 +27,7 @@ function optionalText(value: unknown): string | null {
 }
 function instant(value: unknown) {
   const iso = text(value);
-  if (!iso.endsWith("+08:00") || !Number.isFinite(Date.parse(iso))) invalid();
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(iso) || !Number.isFinite(Date.parse(iso))) invalid();
   return iso;
 }
 function optionalNumber(value: unknown): number | null {
@@ -105,7 +105,7 @@ export function decodeWeather(payload: unknown): SnapshotWeather {
     corridor = object(root.corridor),
     weather = object(root.weather);
   if (
-    (root.schemaVersion !== "0.3.0-draft" && root.schemaVersion !== "0.3.0") ||
+    root.schemaVersion !== "0.3.0" ||
     root.exampleKind === "SHAPE_ONLY" ||
     corridor.timezone !== "Asia/Makassar" ||
     !Array.isArray(weather.series) ||
@@ -137,14 +137,11 @@ export function decodeWeather(payload: unknown): SnapshotWeather {
       (past == null ||
         upstreamMm === null ||
         downstreamMm === null ||
-        Number(slotStart.slice(11, 13)) !== index ||
+        new Date(start + 8 * 3600000).getUTCHours() !== index ||
         start !== first + index * 3600000)
     )
       invalid();
-    const reason =
-      row.missingReason ??
-      object(row.upstreamPrecipitation ?? {}).missingReason ??
-      object(row.downstreamPrecipitation ?? {}).missingReason;
+    const reason = row.missingReason;
     return {
       slotStart,
       slotEnd,

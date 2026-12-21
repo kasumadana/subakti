@@ -1,8 +1,8 @@
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { decodeCorridorSnapshot, decodeWeather } from "../services/snapshot";
 import { decodePublicCorridor } from "../services/public";
-import { isParcelMaxDemandMissing } from "../services/corridors";
-import { createHttpSource } from "../services/http";
+import { fetchCorridorSnapshot, isParcelMaxDemandMissing } from "../services/corridors";
+import { ApiError, createHttpSource } from "../services/http";
 import { createMockGateway } from "../services/mock";
 const slots = Array.from({ length: 24 }, (_, hour) => {
   const iso = (h: number) =>
@@ -16,7 +16,7 @@ const slots = Array.from({ length: 24 }, (_, hour) => {
   };
 });
 const snapshot = {
-  schemaVersion: "0.3.0-draft",
+  schemaVersion: "0.3.0",
   snapshotId: "example",
   corridor: { corridorId: "cor-tukad-badung", masterVersion: 1, timezone: "Asia/Makassar" },
   capturedAt: slots[14].slotStart,
@@ -377,4 +377,28 @@ it("decodes BE-03 public corridor responses and rejects invalid shapes", () => {
 
   expect(() => decodePublicCorridor({ ...published, schedule: null })).toThrow();
   expect(() => decodePublicCorridor({ ...published, schemaVersion: "1.0.0" })).toThrow();
+  expect(() => decodePublicCorridor({ ...published, schemaVersion: "0.3.0-draft" })).toThrow();
+});
+
+it("rejects draft schema, accepts UTC timestamps, wires snapshot decoding, and maps FORBIDDEN_SCOPE", async () => {
+  expect(() => decodeWeather({ ...snapshot, schemaVersion: "0.3.0-draft" })).toThrow();
+
+  const utcFetched = decodeWeather({
+    ...snapshot,
+    capturedAt: "2026-12-15T06:00:00Z",
+    weather: { ...snapshot.weather, fetchedAt: "2026-12-15T06:00:00Z" },
+  });
+  expect(utcFetched.fetchedAt).toBe("2026-12-15T06:00:00Z");
+
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ broken: true }, { status: 200 }));
+  await expect(fetchCorridorSnapshot("cor-tukad-badung")).rejects.toThrow(/kontrak/i);
+  fetchSpy.mockRestore();
+
+  const forbidden = await ApiError.from(
+    Response.json({ error: { code: "FORBIDDEN_SCOPE" } }, { status: 403 }),
+  );
+  expect(forbidden.code).toBe("FORBIDDEN_SCOPE");
+  expect(forbidden.message).toMatch(/cakupan/i);
 });

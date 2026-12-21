@@ -16,6 +16,17 @@ const FRESHNESS_LABELS: Record<PublicCorridorResponse["freshness"], string> = {
   UNKNOWN: "Belum diketahui",
 };
 
+const SOURCE_LABELS: Record<string, string> = {
+  SYNTHETIC_DEMO_FIXTURE: "Contoh simulasi sintetis",
+  OPEN_METEO: "Open-Meteo",
+  OPERATIONAL: "Operasional",
+};
+
+const GEOMETRY_LABELS: Record<string, string> = {
+  SCHEMATIC_ONLY: "Skematik saja",
+  GEOJSON_LINE: "Garis GeoJSON",
+};
+
 const witaDateTime = new Intl.DateTimeFormat("id-ID", {
   timeZone: "Asia/Makassar",
   day: "numeric",
@@ -172,7 +183,7 @@ export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string })
         <p>{data.modelStatus.note}</p>
         <div className={styles.facts}>
           <span>Koridor: {data.corridor.name}</span>
-          <span>Sumber: {data.source}</span>
+          <span>Sumber: {SOURCE_LABELS[data.source] ?? data.source}</span>
           <span>Kesegaran: {FRESHNESS_LABELS[data.freshness]}</span>
         </div>
         <PublicMap data={data} />
@@ -207,9 +218,9 @@ export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string })
         {data.publishedAt ? ` · Terbit ${formatWitaDateTime(data.publishedAt)}` : ""}
       </p>
       <div className={styles.facts}>
-        <span>Sumber: {data.source}</span>
+        <span>Sumber: {SOURCE_LABELS[data.source] ?? data.source}</span>
         <span>Kesegaran: {FRESHNESS_LABELS[data.freshness]}</span>
-        <span>Geometri: {data.geometryMode}</span>
+        <span>Geometri: {GEOMETRY_LABELS[data.geometryMode] ?? data.geometryMode}</span>
       </div>
       <p>{data.modelStatus.note}</p>
       {data.curatedSummary && <p className={styles.summary}>{data.curatedSummary}</p>}

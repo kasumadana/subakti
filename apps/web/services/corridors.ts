@@ -1,6 +1,7 @@
 import { apiRequestJson, type SessionMode } from "./auth";
 import type { GateCondition, OverlapStatus, ParcelPhase, UnitBasis } from "./master";
 import type { WeatherFreshness } from "./public";
+import { decodeCorridorSnapshot } from "./snapshot";
 
 export type WeatherCompleteness = "COMPLETE" | "PARTIAL" | "MISSING";
 export type DataIssueSeverity = "BLOCKING_FOR_PLANNING" | "WARNING";
@@ -213,15 +214,31 @@ export function isParcelMaxDemandMissing(phase: ParcelPhase, maxDemand: unknown)
   return phase === "PANEN" && maxDemand == null;
 }
 
-export function fetchCorridors(signal?: AbortSignal): Promise<CorridorListResponse> {
-  return apiRequestJson<CorridorListResponse>("/api/v1/corridors", {
+const INVALID_CONTRACT = "Format data jaringan tidak sesuai kontrak BE-01/BE-03.";
+const FRESHNESS_SET = new Set<string>(["FRESH", "STALE", "UNAVAILABLE", "UNKNOWN"]);
+const COMPLETENESS_SET = new Set<string>(["COMPLETE", "PARTIAL", "MISSING"]);
+
+export async function fetchCorridors(signal?: AbortSignal): Promise<CorridorListResponse> {
+  const payload = await apiRequestJson<unknown>("/api/v1/corridors", {
     signal,
     cache: "no-store",
   });
+  // ponytail: minimal boundary check; expand to item decoder if UI consumes new fields
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    !("mode" in payload) ||
+    typeof payload.mode !== "string" ||
+    !("items" in payload) ||
+    !Array.isArray(payload.items)
+  ) {
+    throw new Error(INVALID_CONTRACT);
+  }
+  return payload as CorridorListResponse;
 }
 
 /** Strictly read-only snapshot fetch (never triggers weather mutation). */
-export function fetchCorridorSnapshot(
+export async function fetchCorridorSnapshot(
   corridorId: string,
   options: { horizonDate?: string } = {},
   signal?: AbortSignal,
@@ -229,14 +246,15 @@ export function fetchCorridorSnapshot(
   const params = new URLSearchParams();
   if (options.horizonDate) params.set("horizonDate", options.horizonDate);
   const query = params.size ? `?${params.toString()}` : "";
-  return apiRequestJson<CorridorSnapshotResponse>(
+  const payload = await apiRequestJson<unknown>(
     `/api/v1/corridors/${encodeURIComponent(corridorId)}/snapshot${query}`,
     { signal, cache: "no-store" },
   );
+  return decodeCorridorSnapshot(payload);
 }
 
 /** Explicit POST endpoint for COORDINATOR weather refresh. */
-export function refreshCorridorWeather(
+export async function refreshCorridorWeather(
   corridorId: string,
   options: { horizonDate?: string; useFixture?: boolean } = {},
 ): Promise<WeatherSnapshotOut> {
@@ -244,8 +262,24 @@ export function refreshCorridorWeather(
   if (options.horizonDate) params.set("horizonDate", options.horizonDate);
   if (options.useFixture !== undefined) params.set("useFixture", String(options.useFixture));
   const query = params.size ? `?${params.toString()}` : "";
-  return apiRequestJson<WeatherSnapshotOut>(
+  const payload = await apiRequestJson<unknown>(
     `/api/v1/corridors/${encodeURIComponent(corridorId)}/weather/refresh${query}`,
     { method: "POST" },
   );
+  // ponytail: minimal boundary check; reuse full weather decoder if refresh drives chart directly
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    !("freshness" in payload) ||
+    typeof payload.freshness !== "string" ||
+    !FRESHNESS_SET.has(payload.freshness) ||
+    !("completeness" in payload) ||
+    typeof payload.completeness !== "string" ||
+    !COMPLETENESS_SET.has(payload.completeness) ||
+    !("series" in payload) ||
+    !Array.isArray(payload.series)
+  ) {
+    throw new Error(INVALID_CONTRACT);
+  }
+  return payload as WeatherSnapshotOut;
 }

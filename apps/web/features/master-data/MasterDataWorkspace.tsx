@@ -62,6 +62,23 @@ const OVERLAP_LABELS: Record<OverlapStatus, string> = {
   UNKNOWN: "Belum diketahui",
 };
 
+const UNIT_BASIS_LABELS: Record<string, string> = {
+  SYNTHETIC_MODEL: "Model sintetis",
+  PHYSICAL_CALIBRATED: "Terkalibrasi fisik",
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  COORDINATOR: "Koordinator",
+  GATEKEEPER: "Penjaga pintu",
+};
+
+const OUTCOME_LABELS: Record<string, string> = {
+  ALLOWED: "Diizinkan",
+  DENIED: "Ditolak",
+  CONFLICT: "Konflik",
+  ERROR: "Galat",
+};
+
 const witaFormatter = new Intl.DateTimeFormat("id-ID", {
   timeZone: "Asia/Makassar",
   day: "numeric",
@@ -564,7 +581,14 @@ export function MasterDataWorkspace() {
                     id="corridor-select"
                     className={s.select}
                     value={corridorId}
-                    onChange={(e) => setCorridorId(e.target.value)}
+                    onChange={(e) => {
+                      setMaster(null);
+                      setAuditItems(null);
+                      setEditing(null);
+                      setSuccessNote(null);
+                      setDataError(null);
+                      setCorridorId(e.target.value);
+                    }}
                   >
                     {session.user.allowedCorridorIds.map((id) => (
                       <option key={id} value={id}>
@@ -754,7 +778,9 @@ export function MasterDataWorkspace() {
                               )}
                             </td>
                             <td>
-                              <span className={s.tag}>{zone.unitBasis}</span>
+                              <span className={s.tag}>
+                                {UNIT_BASIS_LABELS[zone.unitBasis] ?? zone.unitBasis}
+                              </span>
                             </td>
                             {isCoordinator && (
                               <td className={s.num}>
@@ -1011,9 +1037,11 @@ export function MasterDataWorkspace() {
                           <td>
                             {item.targetType} · <span className={s.codeMono}>{item.targetId}</span>
                           </td>
-                          <td>{item.actorRole}</td>
+                          <td>{ROLE_LABELS[item.actorRole] ?? item.actorRole}</td>
                           <td>
-                            <span className={s.tag}>{item.outcome}</span>
+                            <span className={s.tag}>
+                              {OUTCOME_LABELS[item.outcome] ?? item.outcome}
+                            </span>
                           </td>
                           <td className={s.codeMono}>{item.id}</td>
                         </tr>

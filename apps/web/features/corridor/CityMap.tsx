@@ -53,6 +53,9 @@ export default function CityMap({
   );
   useEffect(() => {
     const container = element.current!;
+    const theme = getComputedStyle(container);
+    const surfaceColor = theme.getPropertyValue("--surface").trim() || "#fffefa";
+    const mutedColor = theme.getPropertyValue("--muted").trim() || "#59666b";
     let city: City;
     try {
       city = new City({
@@ -96,7 +99,7 @@ export default function CityMap({
               id: "outline",
               type: "line",
               source: "channels",
-              paint: { "line-color": "#fffefa", "line-width": 8 },
+              paint: { "line-color": surfaceColor, "line-width": 8 },
             },
             {
               id: "network",
@@ -104,7 +107,7 @@ export default function CityMap({
               source: "channels",
               paint: {
                 "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 6, 4],
-                "line-color": ["coalesce", ["feature-state", "color"], "#59666b"],
+                "line-color": ["coalesce", ["feature-state", "color"], mutedColor],
                 "line-dasharray": [2, 1],
               },
             },

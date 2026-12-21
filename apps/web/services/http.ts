@@ -25,9 +25,13 @@ export class ApiError extends Error {
         ? "Rencana berubah. Muat revisi terbaru sebelum melanjutkan."
         : code === "MASTER_VERSION_CONFLICT"
           ? "Data master berubah. Muat versi terbaru sebelum menyimpan."
-          : code === "VALIDATION_FAILED" || code === "VALIDATION_ERROR"
-            ? (serverMessage ?? "Periksa kembali perubahan yang ditandai.")
-            : (serverMessage ?? "Gagal memuat data (HTTP " + response.status + ").");
+          : code === "FORBIDDEN_SCOPE"
+            ? (serverMessage ?? "Aksi di luar cakupan peran atau mode sesi.")
+            : code === "VALIDATION_FAILED" || code === "VALIDATION_ERROR"
+              ? (serverMessage ?? "Periksa kembali perubahan yang ditandai.")
+              : response.status === 401
+                ? (serverMessage ?? "Sesi tidak valid atau berakhir. Masuk kembali.")
+                : (serverMessage ?? "Gagal memuat data (HTTP " + response.status + ").");
     return new ApiError(
       response.status,
       code,

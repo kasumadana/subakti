@@ -92,7 +92,7 @@ function asSchedule(value: unknown): PublicScheduleSlot[] {
 export function decodePublicCorridor(payload: unknown): PublicCorridorResponse {
   const root = asObject(payload);
   const schemaVersion = asText(root.schemaVersion);
-  if (schemaVersion !== "0.3.0" && schemaVersion !== "0.3.0-draft") invalid();
+  if (schemaVersion !== "0.3.0") invalid();
 
   const corridorRaw = asObject(root.corridor);
   const modelStatusRaw = asObject(root.modelStatus);

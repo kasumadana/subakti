@@ -19,7 +19,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font:
-    425 15px/1.45 "Atkinson Hyperlegible Next Variable",
+    400 15px/1.45 "Atkinson Hyperlegible Next Variable",
     "Segoe UI",
     Arial,
     sans-serif;
