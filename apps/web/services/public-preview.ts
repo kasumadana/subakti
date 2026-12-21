@@ -3,6 +3,12 @@ import { rainNetwork } from "../fixtures/hujan-hulu";
 
 // Same-browser preview only. The real public route will receive an allowlisted
 // response for a published version from the server.
+// The public map has no draft allocations, forecasts or live risk data.
+export const publicNetwork = {
+  segments: rainNetwork.segments,
+  gates: rainNetwork.gates.map(({ id, name, segmentId }) => ({ id, name, segmentId })),
+};
+
 const key = `subakti:preview:${rainNetwork.version}`;
 
 export function publishPreview(plan: Plan): boolean {

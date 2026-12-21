@@ -5,6 +5,7 @@ import s from "./timeline.module.css";
 
 type Props = {
   slots: Slot[];
+  baseline?: Slot[];
   selected: number;
   segment: Segment;
   playing: boolean;
@@ -12,7 +13,7 @@ type Props = {
   onSeek: (index: number) => void;
 };
 
-export function Timeline({ slots, selected, segment, playing, onPlay, onSeek }: Props) {
+export function Timeline({ slots, baseline, selected, segment, playing, onPlay, onSeek }: Props) {
   const end = slots.length - 1;
   const [hover, setHover] = useState<number | null>(null);
   const preview = hover === null ? null : slots[hover];
@@ -21,23 +22,35 @@ export function Timeline({ slots, selected, segment, playing, onPlay, onSeek }: 
   const load = now.loads[segment.id];
   const x = (i: number) => (i * 100) / end;
   const y = (value: number) => 100 - value / 1.5;
-  const line = slots
-    .map(({ loads }, i) => {
-      const value = loads[segment.id];
-      if (value == null) return "";
-      const command = slots[i - 1]?.loads[segment.id] == null ? "M" : "L";
-      return `${command}${x(i) * 10} ${y(value)}`;
-    })
-    .join(" ");
+  const line = (series: Slot[]) =>
+    series
+      .map(({ loads }, i) => {
+        const value = loads[segment.id];
+        if (value == null) return "";
+        const command = series[i - 1]?.loads[segment.id] == null ? "M" : "L";
+        return `${command}${x(i) * 10} ${y(value)}`;
+      })
+      .join(" ");
   const time = formatTime(now.timestamp);
   return (
     <section className={s.timeline} aria-label="Proyeksi 24 jam">
       <div className={s.header}>
         <h2>Proyeksi 24 jam</h2>
         <div className={s.keys}>
-          <span className={s.rain}>
-            Hujan hulu <strong>{now.rain == null ? "—" : now.rain + " mm/jam"}</strong>
-          </span>
+          {baseline ? (
+            <span className={s.reference}>
+              Awal{" "}
+              <strong>
+                {baseline[selected].loads[segment.id] == null
+                  ? "—"
+                  : baseline[selected].loads[segment.id] + "%"}
+              </strong>
+            </span>
+          ) : (
+            <span className={s.rain}>
+              Hujan hulu <strong>{now.rain == null ? "—" : now.rain + " mm/jam"}</strong>
+            </span>
+          )}
           <span className={s.load}>
             Beban {segment.name} <strong>{load == null ? "—" : load + "%"}</strong>
           </span>
@@ -103,8 +116,18 @@ export function Timeline({ slots, selected, segment, playing, onPlay, onSeek }: 
                 strokeDasharray="6 5"
                 vectorEffect="non-scaling-stroke"
               />
+              {baseline && (
+                <path
+                  d={line(baseline)}
+                  stroke="var(--text-muted)"
+                  strokeWidth="2"
+                  strokeDasharray="4 4"
+                  vectorEffect="non-scaling-stroke"
+                  fill="none"
+                />
+              )}
               <path
-                d={line}
+                d={line(slots)}
                 stroke="var(--brand)"
                 strokeWidth="2.5"
                 vectorEffect="non-scaling-stroke"

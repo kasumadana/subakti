@@ -26,18 +26,9 @@ import {
 import { statusText } from "../corridor/network";
 import s from "./command.module.css";
 
-export const planLabel = {
-  running: "Jejak simulasi",
-  draft: "Tinjau draf",
-  invalid: "Perbaiki draf",
-  pending: "Kesiapan lapangan",
-  replanning: "Sesuaikan rencana",
-  final: "Jadwal final",
-};
-
 const nextStep = {
   running: "Baca contoh analisis agen AI, lalu tinjau jadwal yang diusulkan.",
-  draft: "Bandingkan jadwal awal dan usulan di peta. Anda bisa mengubah bukaan sebelum menyetujui.",
+  draft: "Bandingkan aliran dan kondisi sawah sebelum menyetujui jadwal.",
   invalid: "Perbaiki bukaan yang ditandai sebelum melanjutkan.",
   pending: "Periksa kesiapan setiap pintu. Laporkan jika ada yang tersumbat.",
   replanning: "Periksa jadwal pengganti. Persetujuan sebelumnya tidak berlaku lagi.",
@@ -49,40 +40,51 @@ export function Risk({
   plan,
   onStart,
   onPeak,
+  active = false,
 }: {
   network: Network;
   plan: Plan | null;
   onStart: () => void;
   onPeak: () => void;
+  active?: boolean;
 }) {
   const risk = network.baseline.filter((slot) => (slot.loads.hilir ?? 0) > 100);
-  const missing = network.baseline.some((slot) => slot.rain == null);
+  const missing = network.baseline.some((slot) => slot.rain == null || slot.downstreamRain == null);
   const disabled = missing || network.stale;
   if (plan)
     return (
       <section className={s.risk}>
-        <h2 className={s.progress}>
-          {plan.status === "final" ? "Jadwal final" : "Langkah berikutnya"}
-        </h2>
+        <h2 className={s.progress}>Alur keputusan</h2>
+        <ol className={s.sequence}>
+          {["Analisis AI", "Tinjau jadwal", "Cek kesiapan", "Jadwal final"].map((label, i) => {
+            const step = { running: 0, replanning: 0, draft: 1, invalid: 1, pending: 2, final: 3 }[
+              plan.status
+            ];
+            return (
+              <li key={label} aria-current={i === step ? "step" : undefined} data-done={i < step}>
+                <span>{i < step ? "✓" : i + 1}</span>
+                {label}
+              </li>
+            );
+          })}
+        </ol>
         <p className={s.steps}>{nextStep[plan.status]}</p>
-        <button type="button" className={s.textButton} onClick={onStart}>
-          Buka rencana <ArrowRight size={16} />
-        </button>
+        {!active && (
+          <button type="button" className={s.textButton} onClick={onStart}>
+            Buka rencana <ArrowRight size={16} />
+          </button>
+        )}
       </section>
     );
   return (
     <section className={s.risk}>
       <h2>
         <TriangleAlert size={19} />
-        {disabled ? "Periksa data" : "Perlu ditinjau"}
+        {disabled ? "Periksa data" : "Beban berlebih"}
       </h2>
       <div className={s.event}>
         <strong>
-          {network.stale
-            ? "Data kedaluwarsa"
-            : missing
-              ? "Prakiraan tidak lengkap"
-              : "Hujan lebat di hulu"}
+          {network.stale ? "Data kedaluwarsa" : missing ? "Prakiraan tidak lengkap" : "Gajah Mada"}
         </strong>
         {!disabled && risk.length > 0 && (
           <button type="button" onClick={onPeak} aria-label="Lihat jam puncak Gajah Mada">
@@ -92,7 +94,7 @@ export function Risk({
         <p>
           {disabled
             ? "Penyusunan rencana menunggu data lengkap dan terbaru."
-            : "Aliran di Gajah Mada diperkirakan melebihi kapasitas aman."}
+            : "AI mengusulkan jadwal pintu. Anda meninjau dampaknya pada hilir dan sawah."}
         </p>
       </div>
       <button type="button" className={s.primary} onClick={onStart} disabled={disabled}>
@@ -178,7 +180,8 @@ export function NetworkList({ network, selected, segment, slot, onSelect }: Pane
   );
 }
 
-const flow = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 }) + " m³/detik";
+const flow = (n: number | null) =>
+  n == null ? "Belum tersedia" : n.toLocaleString("id-ID", { maximumFractionDigits: 2 }) + " sm";
 
 export function Inspector({
   network,
@@ -208,7 +211,7 @@ export function Inspector({
           </button>
         </div>
         <p className={s.description}>
-          {isGate ? gate.name + " · " + segment.name : segment.description}
+          {isGate ? "Pintu pembagi air di " + segment.name : segment.description}
         </p>
         <div className={s.readout}>
           <strong>
@@ -237,26 +240,33 @@ export function Inspector({
             </div>
           )}
           <div>
-            <dt>{isGate ? "Beban saluran" : "Debit proyeksi"}</dt>
+            <dt>{isGate ? "Beban saluran" : "Perkiraan aliran"}</dt>
             <dd>
               {value == null
                 ? "Belum tersedia"
                 : isGate
                   ? value + "%"
-                  : flow((value * segment.capacity) / 100)}
+                  : segment.capacity == null
+                    ? "Belum tersedia"
+                    : flow((value * segment.capacity) / 100)}
             </dd>
           </div>
           <div>
-            <dt>Kapasitas aman</dt>
+            <dt>Kapasitas model</dt>
             <dd>{flow(segment.capacity)}</dd>
           </div>
         </dl>
+        <p className={s.modelNote}>
+          {segment.capacity == null
+            ? "Kapasitas kolam belum tersedia. Persentase di peta hanya ilustrasi."
+            : "sm = satuan model simulasi."}
+        </p>
       </section>
       {gate && (
         <section>
           <h3>
             <Dam size={18} />
-            {isGate ? "Saluran terkait" : "Temuku terkait"}
+            {isGate ? "Saluran terkait" : "Pintu air (temuku)"}
           </h3>
           <button
             type="button"
@@ -286,7 +296,9 @@ export function Inspector({
               </div>
             ))}
           </dl>
-          <p className={s.note}>Jumlah usaha dalam data simulasi. Dampak ekonomi belum dihitung.</p>
+          <p className={s.note}>
+            Data contoh. Usaha bisa tercatat di kedua kawasan. Dampak belum dihitung.
+          </p>
         </section>
       )}
       {parcels.length > 0 && (
@@ -312,7 +324,7 @@ export function Inspector({
         <section>
           <h3>
             <CloudRainWind size={18} />
-            Prakiraan hujan
+            {slot.isPastObservation ? "Hujan tercatat" : "Prakiraan hujan"}
           </h3>
           <dl className={s.facts}>
             <div>
@@ -342,8 +354,8 @@ export function Info() {
         Pilih lokasi dan jam
       </h3>
       <p>
-        Pilih saluran atau temuku (pintu pembagi air) di peta. Geser grafik ke pukul 16.00 WITA
-        untuk melihat puncak hujan dalam simulasi.
+        Ketuk nama lokasi untuk membuka daftar saluran dan pintu air (temuku), atau pilih titik di
+        peta. Geser grafik ke pukul 16.00 WITA untuk melihat puncak hujan dalam simulasi.
       </p>
       <h3>
         <Waves size={18} />
@@ -358,9 +370,10 @@ export function Info() {
         Tinjau keputusan
       </h3>
       <p>
-        Tekan <strong>Susun rencana AI</strong> untuk melihat contoh kerja agen, lalu{" "}
-        <strong>Tinjau draf</strong>. Bandingkan jadwal awal dengan usulan di peta. Anda bisa
-        mengubah atau menolak draf. Setelah disetujui, jadwal masih menunggu konfirmasi petugas.
+        Di ponsel, buka menu Rencana AI. Tekan <strong>Susun rencana AI</strong> untuk melihat
+        contoh kerja agen, lalu <strong>Tinjau draf</strong>. Bandingkan jadwal awal dengan usulan
+        di peta. Anda bisa mengubah atau menolak draf. Setelah disetujui, jadwal masih menunggu
+        konfirmasi petugas.
       </p>
       <h3>
         <Landmark size={18} />

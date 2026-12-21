@@ -237,3 +237,8 @@
     gap: 20px;
   }
 }
+.reference:before {
+  content: "";
+  width: 18px;
+  border-top: 2px dashed var(--text-muted);
+}

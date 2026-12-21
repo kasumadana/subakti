@@ -57,11 +57,17 @@ for (const [width, height] of [
       "Gajah Mada",
     ]) {
       await map.getByRole("button", { name: new RegExp("^" + name) }).click();
+      await expect(page.locator("h1")).toHaveText(name);
+      if (width < 1024) await page.getByText("Rincian", { exact: true }).click();
       await expect(detail.getByRole("heading", { name, exact: true })).toBeVisible();
+      if (width < 1024) await page.getByText("Peta", { exact: true }).click();
     }
     for (const gate of ["T-01", "T-02", "T-03", "T-04"]) {
       await map.getByRole("button", { name: new RegExp("^Temuku " + gate) }).click();
+      await expect(page.locator("h1")).toContainText(gate);
+      if (width < 1024) await page.getByText("Rincian", { exact: true }).click();
       await expect(detail.getByRole("heading", { name: "Temuku " + gate })).toBeVisible();
+      if (width < 1024) await page.getByText("Peta", { exact: true }).click();
     }
     const slider = page.getByRole("slider");
     await slider.press("Home");

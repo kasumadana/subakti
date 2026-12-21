@@ -23,7 +23,7 @@ const segments: Network["segments"] = [
   {
     id: "retensi",
     name: "Kolam retensi",
-    capacity: 12,
+    capacity: null,
     description: "Cabang penampungan sementara dari saluran induk.",
   },
   {
@@ -89,6 +89,7 @@ const baseline = series.map<Slot>((row, hour) => {
   const peak = hour >= 15 && hour <= 17;
   return {
     timestamp: `2026-12-15T${String(hour).padStart(2, "0")}:00:00+08:00`,
+    isPastObservation: hour < 14,
     rain,
     downstreamRain,
     loads: { hulu, subak, induk, retensi, hilir },

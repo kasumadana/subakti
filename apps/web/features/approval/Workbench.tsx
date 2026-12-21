@@ -22,18 +22,21 @@ import {
   type Plan,
   type PlanAction,
 } from "@/domain";
+import { GateTask } from "./GateTask";
 import styles from "./Workbench.module.css";
 
 type Props = {
   network: Network;
+  segment: Network["segments"][number];
   plan: Plan;
   timestamp: string;
   onAction: (action: PlanAction) => void;
   onPause: () => void;
+  onInspect: (index: number) => void;
 };
 
 type Overlay =
-  { type: "approve" | "reject" | "schedule" | "trace" } | { type: "block"; gateId: string };
+  { type: "approve" | "reject" | "schedule" | "trace" } | { type: "task"; gateId: string };
 
 function Trace({ plan }: { plan: Plan }) {
   return (
@@ -43,9 +46,7 @@ function Trace({ plan }: { plan: Plan }) {
           <li key={index}>{text}</li>
         ))}
       </ol>
-      <p className={styles.note}>
-        Contoh alur kerja agen AI. Demo ini memakai data tetap tanpa menjalankan AI atau optimasi.
-      </p>
+      <p className={styles.note}>Simulasi tanpa menjalankan AI atau optimasi.</p>
     </>
   );
 }
@@ -54,7 +55,7 @@ function formatLoad(value: number | null) {
   return value == null ? "—" : `${value}%`;
 }
 
-function Draft({ network, plan, timestamp, onAction }: Props) {
+function Draft({ network, plan, timestamp, onAction, segment }: Props) {
   const slot = plan.proposed.find((item) => item.timestamp === timestamp);
   const base = network.baseline.find((item) => item.timestamp === timestamp);
   if (!slot || !base) return <p>Data jam ini belum tersedia.</p>;
@@ -64,18 +65,40 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
   );
   return (
     <>
+      <p className={styles.note}>Beban awal → usulan · Batas 100%</p>
+      {segment.id !== "hilir" && (
+        <div className={styles.row}>
+          <span>{segment.name}</span>
+          <strong className={styles.values}>
+            {formatLoad(base.loads[segment.id])}
+            <ArrowRight size={15} aria-label="menjadi" />
+            {formatLoad(slot.loads[segment.id])}
+          </strong>
+        </div>
+      )}
       <div className={styles.row}>
-        <span>Beban {downstream?.name}</span>
+        <span>Hilir · {downstream?.name}</span>
         <strong className={styles.values}>
           {formatLoad(base.loads.hilir)} <ArrowRight size={15} aria-label="menjadi" />{" "}
           {formatLoad(slot.loads.hilir)}
         </strong>
       </div>
+      {slot.loads.hilir != null && base.loads.hilir != null && (
+        <p className={styles.impact}>
+          {slot.loads.hilir > 100
+            ? "Hilir masih melebihi kapasitas."
+            : base.loads.hilir > 100
+              ? "Hilir kembali dalam batas model."
+              : "Beban hilir dalam batas kapasitas."}
+        </p>
+      )}
       {slot.loads.hilir == null && (
-        <p className={styles.note}>Simulasi tidak menghitung ulang beban setelah perubahan.</p>
+        <p className={styles.note}>
+          Dampak pada saluran dan sawah belum dihitung ulang untuk perubahan ini.
+        </p>
       )}
       {changes.length > 0 && (
-        <details className={styles.effects}>
+        <details open className={styles.effects}>
           <summary>Perubahan di {changes.length} petak sawah</summary>
           {changes.map(({ id, name, phase }) => (
             <p key={id}>
@@ -83,6 +106,15 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
             </p>
           ))}
         </details>
+      )}
+      {slot.isPastObservation && (
+        <p className={styles.request}>
+          Jam ini sudah berlalu. Pilih jam mulai pukul{" "}
+          {formatTime(
+            network.baseline.find((item) => !item.isPastObservation)?.timestamp ?? timestamp,
+          )}{" "}
+          WITA pada grafik untuk mengubah bukaan.
+        </p>
       )}
       <div className={styles.gates}>
         <div className={styles.labels} aria-hidden="true">
@@ -111,7 +143,7 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
                   <select
                     aria-label={`Usulan bukaan ${scope}`}
                     value={opening}
-                    disabled={locked}
+                    disabled={locked || slot.isPastObservation}
                     onChange={(event) => edit(Number(event.target.value), false)}
                   >
                     {Array.from({ length: 11 }, (_, i) => (
@@ -122,6 +154,7 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
                   </select>
                   <button
                     className={styles.icon}
+                    disabled={slot.isPastObservation}
                     aria-pressed={locked}
                     aria-label={`${locked ? "Buka kunci" : "Kunci"} ${scope}`}
                     title={`${locked ? "Buka kunci" : "Kunci"} bukaan ${opening}% untuk ${scope}`}
@@ -143,20 +176,13 @@ function Draft({ network, plan, timestamp, onAction }: Props) {
   );
 }
 
-function Readiness({
-  plan,
-  timestamp,
-  network,
-  onAction,
-  report,
-}: Props & { report: (id: string) => void }) {
+function Readiness({ plan, timestamp, network, report }: Props & { report: (id: string) => void }) {
   const slot = plan.proposed.find((item) => item.timestamp === timestamp);
   return (
     <>
-      <p>Simulasi penjaga pintu air</p>
+      <p>Jadwal disetujui. Tunggu laporan penjaga.</p>
       <p className={styles.note}>
-        Konfirmasikan kesiapan tiap temuku untuk seluruh jadwal. Bukaan di bawah mengikuti jam
-        terpilih.
+        Buka tugas untuk mencoba peran penjaga. Setiap penjaga hanya melihat jadwal pintunya.
       </p>
       <ul className={styles.readiness}>
         {network.gates.map(({ id, name }) => (
@@ -171,28 +197,19 @@ function Readiness({
               <span className={styles.blocked}>Terhambat</span>
             ) : (
               <div className={styles.tools}>
-                {plan.ready.includes(id) ? (
+                {plan.ready.includes(id) && (
                   <span className={styles.success}>
-                    <Check size={16} /> Siap
-                  </span>
-                ) : (
-                  <button
-                    className={styles.ready}
-                    aria-label={`Konfirmasi siap ${id}`}
-                    onClick={() => onAction({ type: "ready", gateId: id })}
-                  >
+                    <Check size={16} />
                     Siap
-                  </button>
+                  </span>
                 )}
-                {!plan.blocked && (
-                  <button
-                    className={styles.report}
-                    aria-label={`Laporkan hambatan ${id}`}
-                    onClick={() => report(id)}
-                  >
-                    Hambatan
-                  </button>
-                )}
+                <button
+                  className={styles.ready}
+                  aria-label={"Buka tugas " + id}
+                  onClick={() => report(id)}
+                >
+                  {plan.ready.includes(id) ? "Lihat" : "Buka tugas"}
+                </button>
               </div>
             )}
           </li>
@@ -225,6 +242,14 @@ export function Workbench(props: Props) {
     if (overlay && !dialog.current?.open) dialog.current?.showModal();
   }, [overlay]);
 
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 1023px)");
+    function dismiss() {
+      dialog.current?.close();
+    }
+    mobile.addEventListener("change", dismiss);
+    return () => mobile.removeEventListener("change", dismiss);
+  }, []);
   function open(next: Overlay) {
     onPause();
     setOverlay(next);
@@ -239,6 +264,7 @@ export function Workbench(props: Props) {
   return (
     <section
       className={styles.panel}
+      data-phase={phase}
       onFocusCapture={(event) => {
         if (event.target !== title.current) onPause();
       }}
@@ -257,10 +283,27 @@ export function Workbench(props: Props) {
               </p>
             )}
             {phase === "running" && (
-              <p className={styles.request}>
-                “Susun jadwal untuk mengurangi beban di Gajah Mada sambil memenuhi kebutuhan air
-                sawah.”
-              </p>
+              <p className={styles.request}>“Kurangi beban di hilir dan jaga pasokan air sawah.”</p>
+            )}
+            {phase === "running" && (
+              <div className={styles.evidence}>
+                <h3>Risiko di hilir · Gajah Mada</h3>
+                <div>
+                  {network.baseline.map(
+                    ({ timestamp: hour, loads }, index) =>
+                      loads.hilir != null &&
+                      loads.hilir > 100 && (
+                        <button
+                          key={hour}
+                          aria-pressed={timestamp === hour}
+                          onClick={() => props.onInspect(index)}
+                        >
+                          {formatTime(hour)} <strong>{loads.hilir}%</strong>
+                        </button>
+                      ),
+                  )}
+                </div>
+              </div>
             )}
             <Trace plan={plan} />
           </>
@@ -271,7 +314,7 @@ export function Workbench(props: Props) {
                 <h3>
                   {phase === "pending"
                     ? `${plan.ready.length} dari ${count} temuku siap`
-                    : "Bukaan temuku"}
+                    : "Dampak usulan AI"}
                 </h3>
                 <p className={styles.meta}>
                   {formatDate(timestamp)} · {formatTime(timestamp)} WITA
@@ -280,7 +323,7 @@ export function Workbench(props: Props) {
             )}
             {phase === "draft" && <Draft {...props} />}
             {phase === "pending" && (
-              <Readiness {...props} report={(gateId) => open({ type: "block", gateId })} />
+              <Readiness {...props} report={(gateId) => open({ type: "task", gateId })} />
             )}
             {phase === "final" && (
               <>
@@ -336,7 +379,7 @@ export function Workbench(props: Props) {
               {!plan.issue && (
                 <Link
                   className={styles.primary}
-                  href="/status/tukad-badung"
+                  href="/status/tukad-badung-gajah-mada"
                   target="_blank"
                   rel="noopener"
                 >
@@ -369,7 +412,13 @@ export function Workbench(props: Props) {
                   {
                     approve: "Setujui rencana?",
                     reject: "Tolak rencana?",
-                    block: "Laporkan hambatan?",
+                    task:
+                      overlay.type === "task"
+                        ? "Pintu " +
+                          overlay.gateId +
+                          " · " +
+                          network.gates.find((g) => g.id === overlay.gateId)?.name
+                        : "",
                     schedule: "Jadwal 24 jam",
                     trace: "Jejak simulasi",
                   }[overlay.type]
@@ -383,10 +432,14 @@ export function Workbench(props: Props) {
                 <X size={20} />
               </button>
             </div>
-            <p className={styles.meta}>
-              {version} · {formatDate(timestamp)} · WITA
-            </p>
-            {overlay.type === "schedule" ? (
+            {overlay.type === "task" ? (
+              <GateTask plan={plan} timestamp={timestamp} id={overlay.gateId} act={confirm} />
+            ) : (
+              <p className={styles.meta}>
+                {version} · {formatDate(timestamp)} · WITA
+              </p>
+            )}
+            {overlay.type === "task" ? null : overlay.type === "schedule" ? (
               <div
                 className={styles.table}
                 tabIndex={0}
@@ -433,20 +486,16 @@ export function Workbench(props: Props) {
               <>
                 {overlay.type === "approve" && (
                   <>
-                    <p>Jadwal 24 jam untuk {count} temuku telah lolos pemeriksaan simulasi.</p>
                     <p>
-                      Persetujuan tidak menggerakkan pintu air. Jadwal menunggu konfirmasi kesiapan.
+                      Setelah disetujui, setiap penjaga perlu mengonfirmasi kesiapan sebelum jadwal
+                      menjadi final.
                     </p>
+                    <p>Jadwal 24 jam untuk {count} temuku telah lolos pemeriksaan simulasi.</p>
+                    <p>Persetujuan tidak menggerakkan pintu air.</p>
                   </>
                 )}
                 {overlay.type === "reject" && (
                   <p>Draf dan perubahan bukaan akan dibatalkan. Jadwal dasar tetap tersedia.</p>
-                )}
-                {overlay.type === "block" && (
-                  <p>
-                    Simulasikan sumbatan sampah di {overlay.gateId}. Jadwal pengganti memerlukan
-                    persetujuan dan konfirmasi ulang.
-                  </p>
                 )}
                 <div className={styles.actions}>
                   <button className={styles.back} onClick={() => dialog.current?.close()}>
@@ -460,11 +509,6 @@ export function Workbench(props: Props) {
                   {overlay.type === "reject" && (
                     <button className={styles.reject} onClick={() => confirm({ type: "reject" })}>
                       Tolak rencana
-                    </button>
-                  )}
-                  {overlay.type === "block" && (
-                    <button className={styles.reject} onClick={() => confirm(overlay)}>
-                      Laporkan hambatan
                     </button>
                   )}
                 </div>

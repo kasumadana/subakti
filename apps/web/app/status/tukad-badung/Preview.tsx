@@ -1,50 +1,230 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { formatDate, formatTime, type PublicPlan } from "@/domain";
-import { readPublicPlan } from "@/services";
+import { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { formatDate, formatTime } from "@/domain";
+import { CorridorMap } from "@/features/corridor/CorridorMap";
+import { ApiError } from "@/services/http";
+import { fetchPublicCorridor, type PublicCorridorResponse } from "@/services/public";
+import { publicNetwork } from "@/services/public-preview";
 import styles from "./public.module.css";
 
-export function Preview() {
-  const [published, setPublished] = useState<PublicPlan | null>();
-  useEffect(() => {
-    const refresh = () => setPublished(readPublicPlan());
-    const frame = requestAnimationFrame(refresh);
-    window.addEventListener("storage", refresh);
-    window.addEventListener("pageshow", refresh);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("pageshow", refresh);
-    };
-  }, []);
+const FRESHNESS_LABELS: Record<PublicCorridorResponse["freshness"], string> = {
+  FRESH: "Segar",
+  STALE: "Usang",
+  UNAVAILABLE: "Tidak tersedia",
+  UNKNOWN: "Belum diketahui",
+};
 
-  if (published === undefined) return <p role="status">Memuat jadwal…</p>;
-  if (!published) {
+const SOURCE_LABELS: Record<string, string> = {
+  SYNTHETIC_DEMO_FIXTURE: "Contoh simulasi sintetis",
+  OPEN_METEO: "Open-Meteo",
+  OPERATIONAL: "Operasional",
+};
+
+const GEOMETRY_LABELS: Record<string, string> = {
+  SCHEMATIC_ONLY: "Skematik saja",
+  GEOJSON_LINE: "Garis GeoJSON",
+};
+
+const witaDateTime = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Makassar",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function formatWitaDateTime(iso: string | null) {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return `${witaDateTime.format(ms).replace(".", ":")} WITA`;
+}
+
+function PublicMap({ data }: { data: PublicCorridorResponse }) {
+  const [selected, setSelected] = useState("hilir");
+  const [hour, setHour] = useState(0);
+  const schedule = data.schedule ?? [];
+  const boundedHour = schedule.length ? Math.min(hour, schedule.length - 1) : 0;
+  const slot = schedule[boundedHour] ?? null;
+  const gate = publicNetwork.gates.find((item) => item.segmentId === selected);
+  const segment = publicNetwork.segments.find((item) => item.id === selected);
+  const isSchematicCorridor = data.corridor.publicSlug === "tukad-badung-gajah-mada";
+
+  if (!isSchematicCorridor) return null;
+
+  return (
+    <div className={styles.explorer}>
+      <CorridorMap
+        preview
+        locationOnly
+        slot={{ loads: {}, openings: {} }}
+        network={publicNetwork}
+        selected={selected}
+        onSelect={setSelected}
+      />
+      <div className={styles.selection} aria-live="polite">
+        <strong>{segment?.name ?? selected}</strong>
+        {gate ? (
+          <span>
+            Pintu {gate.id}
+            {slot && slot.openings[gate.id] != null
+              ? ` · Bukaan ${slot.openings[gate.id]}%`
+              : " · Bukaan belum tersedia"}
+          </span>
+        ) : (
+          <span>Aliran masuk dari hulu</span>
+        )}
+      </div>
+      {slot && schedule.length > 1 && (
+        <label className={styles.hour}>
+          Jam jadwal · {formatTime(slot.slotStart)} WITA
+          <input
+            type="range"
+            min={0}
+            max={schedule.length - 1}
+            value={boundedHour}
+            aria-valuetext={`${formatTime(slot.slotStart)} WITA`}
+            onChange={(event) => setHour(event.target.valueAsNumber)}
+          />
+        </label>
+      )}
+      <p>
+        Pilih titik untuk melihat saluran dan pintu terkait. Garis putus-putus menunjukkan jaringan
+        skematik tanpa data risiko langsung.
+      </p>
+    </div>
+  );
+}
+
+type ViewState =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; data: PublicCorridorResponse };
+
+export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string }) {
+  const [state, setState] = useState<ViewState>({ kind: "loading" });
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const data = await fetchPublicCorridor(slug, signal);
+        if (!signal?.aborted) setState({ kind: "ready", data });
+      } catch (err) {
+        if (signal?.aborted) return;
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : "Gagal memuat status publik koridor.";
+        setState({ kind: "error", message });
+      }
+    },
+    [slug],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPublicCorridor(slug, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ kind: "ready", data });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : "Gagal memuat status publik koridor.";
+        setState({ kind: "error", message });
+      });
+    return () => controller.abort();
+  }, [slug]);
+
+  if (state.kind === "loading") {
+    return <p role="status">Memuat jadwal publik…</p>;
+  }
+
+  if (state.kind === "error") {
     return (
-      <section>
-        <h2>Belum ada jadwal final</h2>
+      <section className={styles.errorBox} role="alert">
+        <h2>Status publik belum dapat dimuat</h2>
+        <p>{state.message}</p>
         <p>
-          Jadwal akan muncul setelah persetujuan dan konfirmasi kesiapan dalam simulasi di peramban
-          ini.
+          Halaman ini hanya menampilkan data terverifikasi dari server dan tidak memakai jadwal
+          simulasi lokal saat API tidak tersedia.
         </p>
-        <p>Status risiko kawasan belum tersedia.</p>
+        <button
+          type="button"
+          className={styles.reload}
+          onClick={() => {
+            setState({ kind: "loading" });
+            void load();
+          }}
+        >
+          <RefreshCw size={15} />
+          Muat ulang
+        </button>
       </section>
     );
   }
 
-  const { slots, version } = published;
-  const gates = Object.keys(slots[0].openings);
+  const { data } = state;
+  const published = data.publicationState === "PUBLISHED" && (data.schedule?.length ?? 0) > 0;
+
+  if (!published) {
+    return (
+      <section>
+        <h2>Belum ada jadwal final</h2>
+        <p>{data.modelStatus.note}</p>
+        <div className={styles.facts}>
+          <span>Koridor: {data.corridor.name}</span>
+          <span>Sumber: {SOURCE_LABELS[data.source] ?? data.source}</span>
+          <span>Kesegaran: {FRESHNESS_LABELS[data.freshness]}</span>
+        </div>
+        <PublicMap data={data} />
+        <p>{data.usageNotice}</p>
+        <button
+          type="button"
+          className={styles.reload}
+          onClick={() => {
+            setState({ kind: "loading" });
+            void load();
+          }}
+        >
+          <RefreshCw size={15} />
+          Muat ulang
+        </button>
+      </section>
+    );
+  }
+
+  const schedule = data.schedule!;
+  const gates = Array.from(new Set(schedule.flatMap((slot) => Object.keys(slot.openings))));
+  const isDemoSeed =
+    data.executionKind === "ILLUSTRATIVE_SEED" || data.source === "SYNTHETIC_DEMO_FIXTURE";
+
   return (
     <section>
-      <h2>Jadwal final simulasi</h2>
+      <h2>{isDemoSeed ? "Jadwal final simulasi" : "Jadwal final koridor"}</h2>
       <p className={styles.meta}>
-        {formatDate(slots[0].timestamp)} · Versi {version} · Simulasi lokal Subakti
+        {data.corridor.name}
+        {data.effectiveFrom ? ` · Berlaku ${formatDate(data.effectiveFrom)}` : ""}
+        {data.versionNumber != null ? ` · Versi ${data.versionNumber}` : ""}
+        {data.publishedAt ? ` · Terbit ${formatWitaDateTime(data.publishedAt)}` : ""}
       </p>
-      <p>
-        Koordinator menyetujui jadwal dan semua penjaga yang diwajibkan mengonfirmasi kesiapan dalam
-        simulasi. Status risiko kawasan belum tersedia.
-      </p>
+      <div className={styles.facts}>
+        <span>Sumber: {SOURCE_LABELS[data.source] ?? data.source}</span>
+        <span>Kesegaran: {FRESHNESS_LABELS[data.freshness]}</span>
+        <span>Geometri: {GEOMETRY_LABELS[data.geometryMode] ?? data.geometryMode}</span>
+      </div>
+      <p>{data.modelStatus.note}</p>
+      {data.curatedSummary && <p className={styles.summary}>{data.curatedSummary}</p>}
+      <PublicMap data={data} />
       <table>
         <caption>Bukaan temuku per jam</caption>
         <thead>
@@ -58,16 +238,17 @@ export function Preview() {
           </tr>
         </thead>
         <tbody>
-          {slots.map(({ timestamp, openings }) => (
-            <tr key={timestamp}>
-              <th scope="row">{formatTime(timestamp)}</th>
+          {schedule.map(({ slotStart, openings }) => (
+            <tr key={slotStart}>
+              <th scope="row">{formatTime(slotStart)}</th>
               {gates.map((gate) => (
-                <td key={gate}>{openings[gate]}%</td>
+                <td key={gate}>{openings[gate] == null ? "—" : `${openings[gate]}%`}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
+      <p className={styles.meta}>{data.usageNotice}</p>
     </section>
   );
 }
