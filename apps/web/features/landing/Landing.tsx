@@ -12,11 +12,11 @@ import { AgentStory, type ProposedLoad } from "./AgentStory";
 import landscape from "./subak.webp";
 import s from "./landing.module.css";
 
-const status = "/status/tukad-badung";
+const status = "/status/tukad-badung-gajah-mada";
 const report =
   "https://www.baliprov.go.id/web/gubernur-koster-pimpin-langsung-proses-penyedotan-air-di-basement-pasar-badung-pastikan-keselamatan-warga/";
 
-function Navigation() {
+function Navigation({ demo }: { demo: string }) {
   const [open, setOpen] = useState(false);
   return (
     <header
@@ -33,7 +33,7 @@ function Navigation() {
     >
       <Wordmark />
 
-      <Link href="/command-center" className={s.demo}>
+      <Link href={demo} className={s.demo}>
         Buka demo <ArrowRight size={18} />
       </Link>
       <button
@@ -70,6 +70,7 @@ export function Landing({
       0,
     ),
   );
+  const demo = "/bali?lokasi=" + encodeURIComponent(selected) + "&jam=" + index;
   const slot = network.baseline[index];
   const location = network.segments.find((item) => item.id === selected)!;
   const load = slot.loads[selected];
@@ -77,7 +78,7 @@ export function Landing({
     <main className={s.page}>
       <section className={s.hero} id="awal">
         <div className={s.frame}>
-          <Navigation />
+          <Navigation demo={demo} />
           <div className={s.intro}>
             <div className={s.copy}>
               <h1>
@@ -86,14 +87,14 @@ export function Landing({
                 <em>hingga kota.</em>
               </h1>
               <p>
-                Platform orkestrasi tata air lintas koridor agro-urban dan perkotaan yang membantu
-                koordinator menyusun jadwal pintu air bersama agen AI, sambil memantau risiko luapan
-                di kawasan hilir.
+                Subakti membantu pengelola jaringan air di Bali meninjau usulan jadwal dari AI. Coba
+                simulasi Tukad Badung untuk melihat hubungan antara sawah di hulu dan kawasan
+                perdagangan di hilir.
               </p>
               <div className={s.actions}>
-                <a className={s.primary} href="#peta">
-                  Jelajahi peta <ArrowDown size={19} />
-                </a>
+                <Link className={s.primary} href="/bali">
+                  Jelajahi Bali <ArrowRight size={19} />
+                </Link>
                 <a className={s.secondary} href="#agen">
                   Cara kerja AI <ArrowRight size={18} />
                 </a>
@@ -135,10 +136,10 @@ export function Landing({
       <section id="peta" className={s.atlas}>
         <div className={s.frame}>
           <div className={s.mapHeading}>
-            <h2>Aliran Tukad Badung · Skenario Contoh</h2>
+            <h2>Tukad Badung, Denpasar</h2>
             <p>
-              Pilih titik di peta, lalu geser penanda waktu. Sawah berada di zona hulu/penyangga,
-              sedangkan kawasan niaga Gajah Mada di hilir tidak memiliki persawahan.
+              Pilih saluran dan geser jam untuk membandingkan kondisi sawah di hulu dengan kawasan
+              niaga Gajah Mada di hilir.
             </p>
           </div>
           <div className={s.explorer}>
@@ -186,6 +187,9 @@ export function Landing({
                   <span>23.00</span>
                 </div>
               </div>
+              <Link href={demo} className={s.secondary}>
+                Buka {location.name} di peta <ArrowRight size={17} />
+              </Link>
               <a href="#agen" className={s.secondary}>
                 Bagaimana AI membantu? <ArrowDown size={18} />
               </a>
@@ -195,13 +199,13 @@ export function Landing({
             <a href={report}>
               Banjir Pasar Badung dan Gajah Mada, 10 September 2025 <ArrowUpRight size={15} />
             </a>{" "}
-            · Skenario contoh validasi awal lintas koridor (data simulasi terpisah).
+            · Simulasi ini menggunakan data contoh terpisah.
           </p>
         </div>
       </section>
       <section id="agen" className={s.story}>
         <div className={s.frame}>
-          <AgentStory network={network} proposedLoads={proposedLoads} />
+          <AgentStory demo={demo} network={network} proposedLoads={proposedLoads} />
           <footer>
             <span>Subakti · Simulasi ini bukan peringatan resmi.</span>
             <Link href={status}>

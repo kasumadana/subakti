@@ -18,8 +18,12 @@ import s from "./map.module.css";
 export type AtlasHandle = { locate: (id: string) => void };
 type MapProps = {
   ref?: Ref<AtlasHandle>;
-  network: Network;
-  slot: Slot;
+  network: {
+    segments: Network["segments"];
+    gates: Pick<Network["gates"][number], "id" | "name" | "segmentId">[];
+  };
+  slot: Pick<Slot, "loads" | "openings">;
+  locationOnly?: boolean;
   selected: string;
   onSelect: (id: string) => void;
 } & (
@@ -46,6 +50,7 @@ export function CorridorMap({
   expanded,
   onExpand,
   preview,
+  locationOnly,
 }: MapProps) {
   const [view, setView] = useState(origin);
   const [layers, setLayers] = useState({ parcels: true, urban: true, gates: true });
@@ -213,15 +218,17 @@ export function CorridorMap({
               onClick={() => onSelect(id)}
               aria-pressed={active}
               aria-label={
-                name +
-                ", " +
-                (load == null ? statusText.unknown : load + "%, " + statusText[band(load)])
+                locationOnly
+                  ? name
+                  : name +
+                    ", " +
+                    (load == null ? statusText.unknown : load + "%, " + statusText[band(load)])
               }
             >
               <i />
               <span>
                 {name}
-                {active && <strong>{load == null ? "—" : load + "%"}</strong>}
+                {active && !locationOnly && <strong>{load == null ? "—" : load + "%"}</strong>}
               </span>
             </button>
           );
@@ -342,15 +349,17 @@ export function CorridorMap({
           </div>
         </>
       )}
-      <div className={s.legend} aria-label="Legenda beban terhadap kapasitas">
-        <strong>
-          <Waves size={16} /> Beban
-        </strong>
-        <span data-band="safe">&lt;80%</span>
-        <span data-band="watch">80–100%</span>
-        <span data-band="limit">&gt;100%</span>
-        {Object.values(slot.loads).includes(null) && <span data-band="unknown">Kosong</span>}
-      </div>
+      {!locationOnly && (
+        <div className={s.legend} aria-label="Legenda beban terhadap kapasitas">
+          <strong>
+            <Waves size={16} /> Beban
+          </strong>
+          <span data-band="safe">&lt;80%</span>
+          <span data-band="watch">80–100%</span>
+          <span data-band="limit">&gt;100%</span>
+          {Object.values(slot.loads).includes(null) && <span data-band="unknown">Kosong</span>}
+        </div>
+      )}
       <span className={s.caption}>Skematik · tidak berskala</span>
     </section>
   );

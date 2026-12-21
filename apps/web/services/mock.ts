@@ -38,7 +38,14 @@ function edit(plan: Plan, action: Extract<PlanAction, { type: "edit" }>): Plan {
   const { gateId, timestamp, opening, locked } = action;
   const target = plan.proposed.find((item) => item.timestamp === timestamp);
   const key = lockKey(gateId, timestamp);
-  if (!target || !Number.isInteger(opening) || opening < 0 || opening > 100 || opening % 10)
+  if (
+    !target ||
+    target.isPastObservation ||
+    !Number.isInteger(opening) ||
+    opening < 0 ||
+    opening > 100 ||
+    opening % 10
+  )
     return plan;
   if (plan.locked.includes(key) && target.openings[gateId] !== opening) return plan;
 
@@ -76,9 +83,9 @@ function nextState(plan: Plan | null, action: PlanAction): Plan | null {
       blocked: null,
       issue: null,
       trace: [
-        "Prakiraan 24 jam menunjukkan hujan di hulu paling lebat pukul 16.00 WITA.",
-        "Aliran di Gajah Mada diperkirakan melampaui kapasitas pada 15.00–17.00 WITA.",
-        "Contoh jadwal mengubah bukaan empat pintu air (temuku). Bandingkan dampaknya di hilir dan petak sawah.",
+        "Puncak hujan hulu pukul 16.00 WITA.",
+        "Beban hilir melebihi kapasitas selama tiga jam.",
+        "Usulan mengubah empat pintu air. Periksa juga dampaknya pada sawah.",
       ],
     };
   }
@@ -89,7 +96,9 @@ function nextState(plan: Plan | null, action: PlanAction): Plan | null {
   if (action.type === "review" && (plan.status === "running" || plan.status === "replanning")) {
     const blocked = gates.find(({ id }) => id === plan.blocked);
     const proposed = blocked
-      ? plan.proposed.map((slot) => withOpening(slot, blocked.id, blocked.actual))
+      ? plan.proposed.map((slot) =>
+          slot.isPastObservation ? slot : withOpening(slot, blocked.id, blocked.actual),
+        )
       : structuredClone(proposal);
     return {
       ...plan,

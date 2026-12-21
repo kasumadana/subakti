@@ -2,7 +2,7 @@
 export interface Segment {
   id: string;
   name: string;
-  capacity: number; // m³/detik in the demonstration dataset
+  capacity: number | null; // Synthetic model units (sm)
   description: string;
 }
 
@@ -15,6 +15,7 @@ export interface Gate {
 
 export interface Slot {
   timestamp: string; // ISO 8601 start of the one-hour interval
+  isPastObservation: boolean;
   rain: number | null;
   downstreamRain: number | null;
   loads: Record<string, number | null>; // % of safe capacity, keyed by segment

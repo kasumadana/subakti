@@ -398,3 +398,14 @@
     left: 21%;
   }
 }
+@container (max-width: 420px) {
+  .place[data-id="retensi"]:not([aria-pressed="true"]) span {
+    left: 28%;
+    top: auto;
+    bottom: 78%;
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.1;
+    text-align: center;
+  }
+}
