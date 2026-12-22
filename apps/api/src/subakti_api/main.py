@@ -15,15 +15,18 @@ from subakti_api.errors import (
 )
 from subakti_api.routers.auth import router as auth_router
 from subakti_api.routers.corridors import router as corridors_router
+from subakti_api.routers.drafts import router as drafts_router
 from subakti_api.routers.master import router as master_router
 from subakti_api.routers.public import router as public_router
+from subakti_api.routers.runs import router as runs_router
 
 app = FastAPI(
     title="Subakti API",
-    version="0.3.0",
+    version="0.4.0",
     description=(
         "Backend API Subakti — F01 Autentikasi/RBAC, F02 Master Data Berversi, "
-        "F03 Snapshot & Adapter Cuaca Open-Meteo, serta F12 Proyeksi Publik Anonim."
+        "F03 Snapshot & Adapter Cuaca Open-Meteo, F04–F08 Orkestrasi Agen/SSE/Persetujuan/"
+        "Kesiapan/Publikasi Atomik, serta F12 Proyeksi Publik Anonim."
     ),
 )
 
@@ -52,8 +55,10 @@ app.add_exception_handler(HTTPException, http_exception_handler)
 
 app.include_router(auth_router)
 app.include_router(corridors_router)
+app.include_router(drafts_router)
 app.include_router(master_router)
 app.include_router(public_router)
+app.include_router(runs_router)
 
 
 @app.get("/healthz", tags=["system"])

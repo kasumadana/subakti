@@ -322,6 +322,7 @@ def _load_active_locks(
     session: AuthenticatedSession,
     horizon_start: datetime,
     horizon_end: datetime,
+    full_corridor_scope: bool = False,
 ) -> list[GateLockOut]:
     version_row = (
         db.execute(
@@ -375,7 +376,7 @@ def _load_active_locks(
         "horizon_start": horizon_start,
         "horizon_end": horizon_end,
     }
-    if session.role == UserRole.GATEKEEPER:
+    if session.role == UserRole.GATEKEEPER and not full_corridor_scope:
         query += " AND gate_id = :assigned_gate_id"
         params["assigned_gate_id"] = session.assigned_gate_id or ""
     query += " ORDER BY gate_id ASC, slot_start ASC"
@@ -429,6 +430,7 @@ def build_corridor_snapshot(
     session: AuthenticatedSession,
     horizon_date: date | None = None,
     now: datetime | None = None,
+    full_corridor_scope: bool = False,
 ) -> CorridorSnapshotResponse:
     """Assemble a read-only frozen operational snapshot for a corridor with dataIssues."""
     corridor = (
@@ -482,7 +484,7 @@ def build_corridor_snapshot(
         WHERE corridor_id = :corridor_id
     """
     gate_params: dict[str, Any] = {"corridor_id": corridor_id}
-    if session.role == UserRole.GATEKEEPER:
+    if session.role == UserRole.GATEKEEPER and not full_corridor_scope:
         gate_query += " AND id = :assigned_gate_id"
         gate_params["assigned_gate_id"] = session.assigned_gate_id or ""
     gate_query += " ORDER BY id ASC"
@@ -495,7 +497,7 @@ def build_corridor_snapshot(
         WHERE corridor_id = :corridor_id
     """
     parcel_params: dict[str, Any] = {"corridor_id": corridor_id}
-    if session.role == UserRole.GATEKEEPER:
+    if session.role == UserRole.GATEKEEPER and not full_corridor_scope:
         parcel_query += " AND supply_gate_id = :assigned_gate_id"
         parcel_params["assigned_gate_id"] = session.assigned_gate_id or ""
     parcel_query += " ORDER BY id ASC"
@@ -758,6 +760,7 @@ def build_corridor_snapshot(
         session=session,
         horizon_start=horizon_start,
         horizon_end=horizon_end,
+        full_corridor_scope=full_corridor_scope,
     )
 
     data_issues = _evaluate_data_issues(
