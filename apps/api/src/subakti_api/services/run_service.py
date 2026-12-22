@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from collections.abc import AsyncIterable
 from datetime import UTC, date, datetime
@@ -13,6 +14,7 @@ import ortools
 from fastapi.sse import ServerSentEvent
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from subakti_api.auth.dependencies import ensure_corridor_access
@@ -46,6 +48,89 @@ from subakti_api.services.snapshot_service import build_corridor_snapshot
 TERMINAL_RUN_STATUSES = frozenset({"AWAITING_APPROVAL", "COMPLETED", "FAILED"})
 
 
+def _compute_run_idempotency_hash(req: CreateRunRequest) -> str:
+    payload = {
+        "corridorId": req.corridor_id,
+        "instruction": req.instruction,
+        "horizonDate": req.horizon_date.isoformat() if req.horizon_date else None,
+        "triggerType": req.trigger_type,
+        "parentRunId": req.parent_run_id,
+        "sandboxScenario": (
+            req.sandbox_scenario.model_dump(mode="json", by_alias=True)
+            if req.sandbox_scenario is not None
+            else None
+        ),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _find_existing_run_by_idempotency(
+    db: Session,
+    *,
+    corridor_id: str,
+    mode: SessionMode,
+    isolation_session_id: str,
+    idempotency_key: str,
+) -> dict[str, Any] | None:
+    row = (
+        db.execute(
+            text(
+                """
+                SELECT id, corridor_id, mode, status, instruction, trigger_type,
+                       idempotency_payload_hash, created_at
+                FROM agent_runs
+                WHERE corridor_id = :corridor_id
+                  AND mode = :mode
+                  AND isolation_session_id = :isolation_session_id
+                  AND idempotency_key = :idempotency_key
+                LIMIT 1
+                """
+            ),
+            {
+                "corridor_id": corridor_id,
+                "mode": mode.value,
+                "isolation_session_id": isolation_session_id,
+                "idempotency_key": idempotency_key,
+            },
+        )
+        .mappings()
+        .first()
+    )
+    return dict(row) if row is not None else None
+
+
+def _handle_existing_idempotent_run(
+    existing: dict[str, Any],
+    *,
+    req: CreateRunRequest,
+    payload_hash: str,
+) -> RunAcceptedResponse:
+    stored_hash = existing.get("idempotency_payload_hash")
+    if stored_hash is not None:
+        matched = stored_hash == payload_hash
+    else:
+        matched = (
+            existing["instruction"] == req.instruction
+            and existing["trigger_type"] == req.trigger_type
+        )
+    if not matched:
+        raise ApiError(
+            status_code=409,
+            code="IDEMPOTENCY_PAYLOAD_MISMATCH",
+            message="idempotencyKey sudah dipakai untuk payload proses berbeda.",
+        )
+    return RunAcceptedResponse(
+        runId=str(existing["id"]),
+        corridorId=str(existing["corridor_id"]),
+        mode=SessionMode(existing["mode"]),
+        status=str(existing["status"]),
+        streamUrl=f"/api/v1/runs/{existing['id']}/stream",
+        createdAt=existing["created_at"],
+        deduplicated=True,
+    )
+
+
 def _append_run_event(
     db: Session,
     *,
@@ -53,6 +138,11 @@ def _append_run_event(
     event_type: str,
     payload: dict[str, Any],
 ) -> int:
+    # Serialize sequence assignment per run_id across background tasks and API requests.
+    db.execute(
+        text("SELECT 1 FROM agent_runs WHERE id = :run_id FOR UPDATE"),
+        {"run_id": run_id},
+    )
     next_seq = int(
         db.execute(
             text("SELECT COALESCE(MAX(seq), 0) + 1 FROM agent_run_events WHERE run_id = :run_id"),
@@ -82,6 +172,7 @@ def create_run_record(
     session: AuthenticatedSession,
     req: CreateRunRequest,
     blocked_gate_ids: tuple[str, ...] = (),
+    commit: bool = True,
 ) -> tuple[RunAcceptedResponse, dict[str, Any] | None]:
     """Persist a new `RUNNING` agent run and its frozen snapshot, returning background job spec.
 
@@ -95,50 +186,18 @@ def create_run_record(
             message="Parameter sandboxScenario hanya diizinkan pada mode SANDBOX.",
         )
 
-    if req.idempotency_key:
-        existing = (
-            db.execute(
-                text(
-                    """
-                    SELECT id, corridor_id, mode, status, instruction, trigger_type, created_at
-                    FROM agent_runs
-                    WHERE corridor_id = :corridor_id
-                      AND mode = :mode
-                      AND isolation_session_id = :isolation_session_id
-                      AND idempotency_key = :idempotency_key
-                    LIMIT 1
-                    """
-                ),
-                {
-                    "corridor_id": req.corridor_id,
-                    "mode": session.mode.value,
-                    "isolation_session_id": session.isolation_session_id,
-                    "idempotency_key": req.idempotency_key,
-                },
-            )
-            .mappings()
-            .first()
+    payload_hash = _compute_run_idempotency_hash(req) if req.idempotency_key else None
+    if req.idempotency_key and payload_hash is not None:
+        existing = _find_existing_run_by_idempotency(
+            db,
+            corridor_id=req.corridor_id,
+            mode=session.mode,
+            isolation_session_id=session.isolation_session_id,
+            idempotency_key=req.idempotency_key,
         )
         if existing is not None:
-            if (
-                existing["instruction"] != req.instruction
-                or existing["trigger_type"] != req.trigger_type
-            ):
-                raise ApiError(
-                    status_code=409,
-                    code="IDEMPOTENCY_PAYLOAD_MISMATCH",
-                    message="idempotencyKey sudah dipakai untuk instruksi atau pemicu berbeda.",
-                )
             return (
-                RunAcceptedResponse(
-                    runId=str(existing["id"]),
-                    corridorId=str(existing["corridor_id"]),
-                    mode=SessionMode(existing["mode"]),
-                    status=str(existing["status"]),
-                    streamUrl=f"/api/v1/runs/{existing['id']}/stream",
-                    createdAt=existing["created_at"],
-                    deduplicated=True,
-                ),
+                _handle_existing_idempotent_run(existing, req=req, payload_hash=payload_hash),
                 None,
             )
 
@@ -150,6 +209,7 @@ def create_run_record(
         session=session,
         horizon_date=horizon_date,
         now=captured_at,
+        full_corridor_scope=True,
     )
 
     scenario = req.sandbox_scenario
@@ -169,61 +229,88 @@ def create_run_record(
     run_id = f"run_{uuid4().hex[:16]}"
     now_utc = datetime.now(UTC)
 
-    db.execute(
-        text(
-            """
-            INSERT INTO agent_runs (
-                id, corridor_id, mode, isolation_session_id, trigger_type,
-                input_snapshot_id, parent_run_id, status, tool_calls, solver_attempts,
-                ortools_version, tool_schema_version, llm_provider, llm_model,
-                instruction, frozen_snapshot_json, idempotency_key, created_at
-            )
-            VALUES (
-                :id, :corridor_id, :mode, :isolation_session_id, :trigger_type,
-                :input_snapshot_id, :parent_run_id, 'RUNNING', 0, 0,
-                :ortools_version, '0.3.0', :llm_provider, :llm_model,
-                :instruction, CAST(:frozen_snapshot_json AS jsonb), :idempotency_key, :created_at
-            )
-            """
-        ),
-        {
-            "id": run_id,
-            "corridor_id": req.corridor_id,
-            "mode": session.mode.value,
-            "isolation_session_id": session.isolation_session_id,
-            "trigger_type": req.trigger_type,
-            "input_snapshot_id": snapshot_out.snapshot_id,
-            "parent_run_id": req.parent_run_id,
-            "ortools_version": ortools.__version__,
-            "llm_provider": llm_provider,
-            "llm_model": llm_model,
-            "instruction": req.instruction,
-            "frozen_snapshot_json": json.dumps(frozen_dict),
-            "idempotency_key": req.idempotency_key,
-            "created_at": now_utc,
-        },
-    )
-    _append_run_event(
-        db,
-        run_id=run_id,
-        event_type="run_started",
-        payload={
-            "kind": "DECISION",
-            "name": "run_started",
-            "status": "OK",
-            "summary": f"Proses agen dimulai untuk koridor {req.corridor_id}.",
-            "durationMs": 0,
-            "data": {
-                "corridorId": req.corridor_id,
+    def _insert_run_and_start_event() -> None:
+        db.execute(
+            text(
+                """
+                INSERT INTO agent_runs (
+                    id, corridor_id, mode, isolation_session_id, trigger_type,
+                    input_snapshot_id, parent_run_id, status, tool_calls, solver_attempts,
+                    ortools_version, tool_schema_version, llm_provider, llm_model,
+                    instruction, frozen_snapshot_json, idempotency_key,
+                    idempotency_payload_hash, created_at
+                )
+                VALUES (
+                    :id, :corridor_id, :mode, :isolation_session_id, :trigger_type,
+                    :input_snapshot_id, :parent_run_id, 'RUNNING', 0, 0,
+                    :ortools_version, '0.3.0', :llm_provider, :llm_model,
+                    :instruction, CAST(:frozen_snapshot_json AS jsonb), :idempotency_key,
+                    :idempotency_payload_hash, :created_at
+                )
+                """
+            ),
+            {
+                "id": run_id,
+                "corridor_id": req.corridor_id,
                 "mode": session.mode.value,
-                "triggerType": req.trigger_type,
-                "snapshotId": snapshot_out.snapshot_id,
-                "llmProvider": llm_provider,
-                "llmModel": llm_model,
+                "isolation_session_id": session.isolation_session_id,
+                "trigger_type": req.trigger_type,
+                "input_snapshot_id": snapshot_out.snapshot_id,
+                "parent_run_id": req.parent_run_id,
+                "ortools_version": ortools.__version__,
+                "llm_provider": llm_provider,
+                "llm_model": llm_model,
+                "instruction": req.instruction,
+                "frozen_snapshot_json": json.dumps(frozen_dict),
+                "idempotency_key": req.idempotency_key,
+                "idempotency_payload_hash": payload_hash,
+                "created_at": now_utc,
             },
-        },
-    )
-    db.commit()
+        )
+        _append_run_event(
+            db,
+            run_id=run_id,
+            event_type="run_started",
+            payload={
+                "kind": "DECISION",
+                "name": "run_started",
+                "status": "OK",
+                "summary": f"Proses agen dimulai untuk koridor {req.corridor_id}.",
+                "durationMs": 0,
+                "data": {
+                    "corridorId": req.corridor_id,
+                    "mode": session.mode.value,
+                    "triggerType": req.trigger_type,
+                    "snapshotId": snapshot_out.snapshot_id,
+                    "llmProvider": llm_provider,
+                    "llmModel": llm_model,
+                },
+            },
+        )
+
+    if req.idempotency_key and payload_hash is not None:
+        try:
+            with db.begin_nested():
+                _insert_run_and_start_event()
+        except IntegrityError:
+            existing = _find_existing_run_by_idempotency(
+                db,
+                corridor_id=req.corridor_id,
+                mode=session.mode,
+                isolation_session_id=session.isolation_session_id,
+                idempotency_key=req.idempotency_key,
+            )
+            if existing is not None:
+                return (
+                    _handle_existing_idempotent_run(existing, req=req, payload_hash=payload_hash),
+                    None,
+                )
+            raise
+    else:
+        _insert_run_and_start_event()
+
+    if commit:
+        db.commit()
 
     allowed_corridors = tuple(
         CorridorRef(id=cid, name=snapshot_out.corridor.name if cid == req.corridor_id else cid)
@@ -246,6 +333,7 @@ def create_run_record(
         "snapshot_out": snapshot_out,
         "frozen_dict": frozen_dict,
         "goal_context": goal_context,
+        "rainfall_multiplier": rainfall_mult,
     }
 
     accepted = RunAcceptedResponse(
@@ -280,7 +368,11 @@ def execute_run_job(engine: Engine, job: dict[str, Any]) -> None:
     try:
         deps = AgentDeps(
             reader=DbSnapshotReaderPort(frozen_dict),
-            weather=DbWeatherPort(snapshot_out, mode=mode),
+            weather=DbWeatherPort(
+                snapshot_out,
+                mode=mode,
+                rainfall_multiplier=float(job.get("rainfall_multiplier", 1.0)),
+            ),
             writer=DbDraftWriterPort(
                 db,
                 corridor_id=corridor_id,
@@ -364,6 +456,20 @@ def execute_run_job(engine: Engine, job: dict[str, Any]) -> None:
         budget_raw = state.get("budget") or {}
         tool_calls = int(budget_raw.get("tool_calls", 0))
         solver_attempts = int(budget_raw.get("solver_attempts", 0))
+        solved_raw = state.get("solved") or {}
+        params_raw = state.get("params") or {}
+        solver_params_json = json.dumps(params_raw) if params_raw else None
+        num_workers = solved_raw.get("num_workers")
+        time_limit_sec = (
+            solved_raw.get("time_limit_sec")
+            if solved_raw.get("time_limit_sec") is not None
+            else params_raw.get("time_limit_sec")
+        )
+        random_seed = (
+            solved_raw.get("random_seed")
+            if solved_raw.get("random_seed") is not None
+            else params_raw.get("seed")
+        )
 
         if outcome == "AWAITING_HUMAN_APPROVAL":
             run_status = "AWAITING_APPROVAL"
@@ -384,6 +490,10 @@ def execute_run_job(engine: Engine, job: dict[str, Any]) -> None:
                        reason = :reason,
                        tool_calls = :tool_calls,
                        solver_attempts = :solver_attempts,
+                       solver_params_json = CAST(:solver_params_json AS jsonb),
+                       num_workers = :num_workers,
+                       time_limit_sec = :time_limit_sec,
+                       random_seed = :random_seed,
                        finished_at = :finished_at
                  WHERE id = :run_id
                 """
@@ -395,6 +505,10 @@ def execute_run_job(engine: Engine, job: dict[str, Any]) -> None:
                 "reason": reason,
                 "tool_calls": tool_calls,
                 "solver_attempts": solver_attempts,
+                "solver_params_json": solver_params_json,
+                "num_workers": num_workers,
+                "time_limit_sec": time_limit_sec,
+                "random_seed": random_seed,
                 "finished_at": finished_at,
             },
         )
@@ -465,9 +579,10 @@ def resume_graph_decision(
     version_id: str,
     kind: str,
 ) -> None:
-    """Best-effort resume of a paused LangGraph thread after DB approval/rejection commits."""
+    """Best-effort resume of a paused LangGraph thread and durable DB run status update."""
     if not run_id:
         return
+    outcome = "HUMAN_APPROVED" if kind == "APPROVE" else "HUMAN_REJECTED"
     try:
         model_port, _, _ = build_planner_model()
 
@@ -496,36 +611,37 @@ def resume_graph_decision(
             run_id=run_id,
             decision=HumanDecision(kind=kind, version_id=version_id),  # type: ignore[arg-type]
         )
-        next_status = "COMPLETED"
-        db.execute(
-            text(
-                """
-                UPDATE agent_runs
-                   SET status = :status,
-                       outcome = :outcome,
-                       finished_at = now()
-                 WHERE id = :run_id
-                """
-            ),
-            {"status": next_status, "outcome": result.outcome, "run_id": run_id},
-        )
-        _append_run_event(
-            db,
-            run_id=run_id,
-            event_type="human_decision",
-            payload={
-                "kind": "DECISION",
-                "name": "human_decision",
-                "status": "OK",
-                "summary": f"Keputusan manusia tercatat: {kind}.",
-                "durationMs": 0,
-                "data": {"versionId": version_id, "decision": kind, "outcome": result.outcome},
-            },
-        )
-        db.commit()
+        outcome = result.outcome
     except (ValueError, RuntimeError):
         # Checkpoint may be absent after process restart; DB state remains source of truth.
-        db.rollback()
+        pass
+
+    db.execute(
+        text(
+            """
+            UPDATE agent_runs
+               SET status = 'COMPLETED',
+                   outcome = :outcome,
+                   finished_at = now()
+             WHERE id = :run_id
+            """
+        ),
+        {"outcome": outcome, "run_id": run_id},
+    )
+    _append_run_event(
+        db,
+        run_id=run_id,
+        event_type="human_decision",
+        payload={
+            "kind": "DECISION",
+            "name": "human_decision",
+            "status": "OK",
+            "summary": f"Keputusan manusia tercatat: {kind}.",
+            "durationMs": 0,
+            "data": {"versionId": version_id, "decision": kind, "outcome": outcome},
+        },
+    )
+    db.commit()
 
 
 def _load_scoped_run(
@@ -631,7 +747,13 @@ def list_runs(
                        r.created_at, r.finished_at,
                        sv.id AS draft_version_id, sv.current_revision AS draft_revision
                 FROM agent_runs r
-                LEFT JOIN schedule_versions sv ON sv.run_id = r.id
+                LEFT JOIN LATERAL (
+                    SELECT id, current_revision
+                    FROM schedule_versions
+                    WHERE run_id = r.id
+                    ORDER BY created_at DESC, version_number DESC
+                    LIMIT 1
+                ) sv ON true
                 WHERE r.mode = :mode
                   AND r.isolation_session_id = :isolation_session_id
                   AND r.corridor_id = ANY(:allowed_ids)
@@ -645,9 +767,45 @@ def list_runs(
         .mappings()
         .all()
     )
+    if not rows:
+        return []
+
+    run_ids = [str(row["id"]) for row in rows]
+    event_rows = (
+        db.execute(
+            text(
+                """
+                SELECT run_id, seq, event_type, payload_json, created_at
+                FROM agent_run_events
+                WHERE run_id = ANY(:run_ids)
+                ORDER BY run_id ASC, seq ASC
+                """
+            ),
+            {"run_ids": run_ids},
+        )
+        .mappings()
+        .all()
+    )
+    events_by_run: dict[str, list[RunTraceEventOut]] = {}
+    for er in event_rows:
+        payload = er["payload_json"] if isinstance(er["payload_json"], dict) else {}
+        events_by_run.setdefault(str(er["run_id"]), []).append(
+            RunTraceEventOut(
+                seq=int(er["seq"]),
+                eventType=str(er["event_type"]),
+                kind=payload.get("kind"),
+                name=payload.get("name"),
+                status=payload.get("status"),
+                summary=payload.get("summary"),
+                durationMs=payload.get("durationMs"),
+                createdAt=er["created_at"],
+                data=payload.get("data") if isinstance(payload.get("data"), dict) else {},
+            )
+        )
+
     items: list[RunDetailResponse] = []
     for row in rows:
-        events = _fetch_run_events(db, run_id=str(row["id"]))
+        events = events_by_run.get(str(row["id"]), [])
         items.append(
             RunDetailResponse(
                 runId=str(row["id"]),
@@ -721,6 +879,20 @@ def get_run_detail(
     )
 
 
+def _poll_run_events_and_status(
+    session_factory: sessionmaker[Session],
+    run_id: str,
+    after_seq: int,
+) -> tuple[list[RunTraceEventOut], str | None]:
+    with session_factory() as db:
+        events = _fetch_run_events(db, run_id=run_id, after_seq=after_seq)
+        status_row = db.execute(
+            text("SELECT status FROM agent_runs WHERE id = :run_id"),
+            {"run_id": run_id},
+        ).scalar_one_or_none()
+    return events, str(status_row) if status_row is not None else None
+
+
 async def stream_run_events(
     engine: Engine,
     *,
@@ -739,12 +911,9 @@ async def stream_run_events(
     deadline = asyncio.get_running_loop().time() + 30.0
 
     while True:
-        with session_factory() as db:
-            events = _fetch_run_events(db, run_id=run_id, after_seq=cursor)
-            status_row = db.execute(
-                text("SELECT status FROM agent_runs WHERE id = :run_id"),
-                {"run_id": run_id},
-            ).scalar_one_or_none()
+        events, status_row = await asyncio.to_thread(
+            _poll_run_events_and_status, session_factory, run_id, cursor
+        )
 
         for ev in events:
             cursor = ev.seq
@@ -756,8 +925,9 @@ async def stream_run_events(
 
         if status_row is None or status_row in TERMINAL_RUN_STATUSES:
             # Flush any trailing event committed right as status flipped terminal.
-            with session_factory() as db:
-                tail = _fetch_run_events(db, run_id=run_id, after_seq=cursor)
+            tail, _ = await asyncio.to_thread(
+                _poll_run_events_and_status, session_factory, run_id, cursor
+            )
             for ev in tail:
                 cursor = ev.seq
                 yield ServerSentEvent(

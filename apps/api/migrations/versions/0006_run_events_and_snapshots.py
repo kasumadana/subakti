@@ -46,12 +46,29 @@ def upgrade() -> None:
         sa.Column("frozen_snapshot_json", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     )
     op.add_column("agent_runs", sa.Column("idempotency_key", sa.Text(), nullable=True))
+    op.add_column("agent_runs", sa.Column("idempotency_payload_hash", sa.Text(), nullable=True))
     op.create_index(
         "uq_agent_runs_scope_idempotency",
         "agent_runs",
         ["corridor_id", "mode", "isolation_session_id", "idempotency_key"],
         unique=True,
         postgresql_where=sa.text("idempotency_key IS NOT NULL"),
+    )
+
+    op.add_column(
+        "schedule_versions",
+        sa.Column("approval_idempotency_key", sa.Text(), nullable=True),
+    )
+    op.add_column(
+        "schedule_versions",
+        sa.Column("approval_payload_hash", sa.Text(), nullable=True),
+    )
+    op.create_index(
+        "uq_schedule_versions_approval_idem",
+        "schedule_versions",
+        ["corridor_id", "mode", "isolation_session_id", "approval_idempotency_key"],
+        unique=True,
+        postgresql_where=sa.text("approval_idempotency_key IS NOT NULL"),
     )
 
     op.add_column(
@@ -68,7 +85,12 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("schedule_revisions", "rationales_json")
 
+    op.drop_index("uq_schedule_versions_approval_idem", table_name="schedule_versions")
+    op.drop_column("schedule_versions", "approval_payload_hash")
+    op.drop_column("schedule_versions", "approval_idempotency_key")
+
     op.drop_index("uq_agent_runs_scope_idempotency", table_name="agent_runs")
+    op.drop_column("agent_runs", "idempotency_payload_hash")
     op.drop_column("agent_runs", "idempotency_key")
     op.drop_column("agent_runs", "frozen_snapshot_json")
     op.drop_column("agent_runs", "reason")

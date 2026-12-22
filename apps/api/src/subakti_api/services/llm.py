@@ -26,6 +26,10 @@ from subakti_api.planning.agent_contracts import (
 from subakti_api.planning.ports import PlannerModelPort
 
 _CORRIDOR_ID_RE = re.compile(r"\bcor-[a-z0-9-]+\b", re.IGNORECASE)
+_NON_CORRIDOR_PREFIX_RE = re.compile(
+    r"\b(?:pintu|gate|zona|zone|petak|parcel|klaster|cluster)\s+$",
+    re.IGNORECASE,
+)
 _HOUR_RE = re.compile(r"\b([01]?\d|2[0-3])[:.]00\b")
 
 _GOAL_SCHEMA: dict[str, Any] = {
@@ -70,7 +74,12 @@ class DeterministicPlannerModel:
         allowed_ids = {c.id for c in context.allowed_corridors}
 
         # Check explicit corridor IDs first so unauthorized IDs trigger Refusal in resolve_goal.
-        mentioned_ids = [m.group(0).lower() for m in _CORRIDOR_ID_RE.finditer(text)]
+        # Ignore IDs preceded by object labels like "pintu cor-xxx-g1" so gate IDs do not collide.
+        mentioned_ids = [
+            m.group(0).lower()
+            for m in _CORRIDOR_ID_RE.finditer(text)
+            if not _NON_CORRIDOR_PREFIX_RE.search(text[: m.start()])
+        ]
         corridor_id: str | None = None
         for cid in mentioned_ids:
             if cid not in allowed_ids:

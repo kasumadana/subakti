@@ -91,5 +91,6 @@ async def stream_run(
     # Enforce auth, corridor scope, and (mode, isolation_session_id) before streaming starts.
     _load_scoped_run(db, run_id=run_id, session=session)
     engine = db.get_bind()
+    db.close()
     async for event in stream_run_events(engine, run_id=run_id, last_event_id=last_event_id):
         yield event

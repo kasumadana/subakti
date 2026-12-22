@@ -18,6 +18,7 @@ from subakti_api.errors import ApiError
 from subakti_api.planning.agent_contracts import ToolError, WeatherForecast, WeatherPoint
 from subakti_api.planning.contracts import (
     Allocation,
+    Cluster,
     FrozenSnapshot,
     Gate,
     GateSlotState,
@@ -28,6 +29,7 @@ from subakti_api.planning.contracts import (
 from subakti_api.planning.contracts import candidate_hash as compute_candidate_hash
 from subakti_api.planning.ports import DraftReceipt, DraftSubmission
 from subakti_api.schemas.auth import SessionMode
+from subakti_api.schemas.common import OverlapStatus
 from subakti_api.schemas.master import GateCondition, ParcelPhase
 from subakti_api.schemas.snapshot import (
     CorridorSnapshotResponse,
@@ -121,7 +123,16 @@ def build_frozen_snapshot_dict(
         base_flows: list[Measured] = []
         for idx in range(n_slots):
             if base_int is not None:
-                val = base_int
+                if (
+                    mode == SessionMode.SANDBOX
+                    and rainfall_multiplier != 1.0
+                    and z.zone_id == "hilir"
+                ):
+                    rain_mm = downstream_by_slot[idx] if idx < len(downstream_by_slot) else None
+                    delta_runoff = round((rain_mm or 0.0) * 3.0 * (rainfall_multiplier - 1.0))
+                    val = max(0, base_int + delta_runoff)
+                else:
+                    val = base_int
             elif use_demo_defaults:
                 rain_mm = downstream_by_slot[idx] if idx < len(downstream_by_slot) else None
                 runoff = (
@@ -209,6 +220,16 @@ def build_frozen_snapshot_dict(
                 )
             )
 
+    clusters: list[Cluster] = []
+    for c in snapshot_out.topology.clusters:
+        if c.overlap_status == OverlapStatus.DISJOINT_VERIFIED:
+            unit_ids: tuple[str, ...] | None = tuple(
+                f"{c.cluster_id}:u{i}" for i in range(c.unit_count)
+            )
+        else:
+            unit_ids = None
+        clusters.append(Cluster(id=c.cluster_id, zone_id=c.zone_id, unit_ids=unit_ids))
+
     snapshot = FrozenSnapshot(
         snapshot_id=snapshot_out.snapshot_id,
         unit_basis="SYNTHETIC_MODEL",
@@ -217,7 +238,7 @@ def build_frozen_snapshot_dict(
         gates=tuple(gates),
         gate_states=tuple(gate_states),
         parcels=tuple(parcels),
-        clusters=(),
+        clusters=tuple(clusters),
     )
     return snapshot.model_dump(mode="json", by_alias=True)
 
@@ -235,9 +256,16 @@ class DbSnapshotReaderPort:
 class DbWeatherPort:
     """`WeatherPort` backed by the frozen `CorridorSnapshotResponse.weather` payload."""
 
-    def __init__(self, snapshot_out: CorridorSnapshotResponse, *, mode: SessionMode) -> None:
+    def __init__(
+        self,
+        snapshot_out: CorridorSnapshotResponse,
+        *,
+        mode: SessionMode,
+        rainfall_multiplier: float = 1.0,
+    ) -> None:
         self._snapshot_out = snapshot_out
         self._mode = mode
+        self._rainfall_multiplier = rainfall_multiplier
 
     def get_forecast(
         self, *, corridor_id: str, slot_starts: tuple[AwareDatetime, ...]
@@ -252,6 +280,11 @@ class DbWeatherPort:
         if wx.freshness == WeatherFreshness.STALE:
             raise ToolError("WEATHER_STALE")
 
+        scale = (
+            Decimal(str(self._rainfall_multiplier))
+            if self._mode == SessionMode.SANDBOX and self._rainfall_multiplier != 1.0
+            else None
+        )
         points_by_start = {_norm_utc_key(s.slot_start): s for s in wx.series}
         points: list[WeatherPoint] = []
         for start in slot_starts:
@@ -268,6 +301,11 @@ class DbWeatherPort:
                 if slot.downstream_precipitation is not None
                 else None
             )
+            if scale is not None:
+                if up is not None:
+                    up = max(Decimal(0), up * scale)
+                if down is not None:
+                    down = max(Decimal(0), down * scale)
             points.append(WeatherPoint(slot_start=start, upstream_mm=up, downstream_mm=down))
 
         fetched_at = wx.fetched_at or self._snapshot_out.captured_at
@@ -308,6 +346,12 @@ class DbDraftWriterPort:
         recomputed = compute_candidate_hash(allocations)
         if recomputed != submission.candidate_hash:
             raise ValueError("CANDIDATE_HASH_MISMATCH")
+
+        # Serialize version_number allocation and idempotent (run_id, draft_key) checks per corridor
+        self._db.execute(
+            text("SELECT 1 FROM corridors WHERE id = :corridor_id FOR UPDATE"),
+            {"corridor_id": self._corridor_id},
+        )
 
         existing = (
             self._db.execute(

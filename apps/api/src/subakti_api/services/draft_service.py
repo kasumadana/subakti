@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from subakti_api.auth.dependencies import (
@@ -26,6 +29,7 @@ from subakti_api.planning.metrics import compare_impact
 from subakti_api.planning.tools import BASELINE_REF
 from subakti_api.planning.validator import validate as validate_plan
 from subakti_api.schemas.auth import SessionMode, UserRole
+from subakti_api.schemas.common import ViolationCode, ViolationItem
 from subakti_api.schemas.runs import (
     AllocationItemOut,
     ApproveDraftRequest,
@@ -263,6 +267,147 @@ def _build_draft_detail(db: Session, *, version_row: dict[str, Any]) -> DraftDet
     )
 
 
+def _build_draft_details_batch(
+    db: Session,
+    *,
+    version_rows: list[dict[str, Any]],
+) -> list[DraftDetailResponse]:
+    if not version_rows:
+        return []
+
+    version_ids = [str(v["id"]) for v in version_rows]
+    target_revs = {str(v["id"]): int(v["current_revision"]) for v in version_rows}
+
+    rev_rows = (
+        db.execute(
+            text(
+                """
+                SELECT version_id, revision, input_snapshot_hash, solver_status, candidate_hash,
+                       validation_status, validator_version, violations_json,
+                       impact_metrics_json, rationales_json
+                FROM schedule_revisions
+                WHERE version_id = ANY(:version_ids)
+                """
+            ),
+            {"version_ids": version_ids},
+        )
+        .mappings()
+        .all()
+    )
+    rev_by_version: dict[str, dict[str, Any]] = {}
+    for rr in rev_rows:
+        vid = str(rr["version_id"])
+        if int(rr["revision"]) == target_revs.get(vid):
+            rev_by_version[vid] = dict(rr)
+
+    alloc_rows = (
+        db.execute(
+            text(
+                """
+                SELECT version_id, revision, kind, gate_id, slot_start,
+                       opening_pct, is_locked, locked_by
+                FROM schedule_allocations
+                WHERE version_id = ANY(:version_ids)
+                ORDER BY version_id ASC, kind ASC, slot_start ASC, gate_id ASC
+                """
+            ),
+            {"version_ids": version_ids},
+        )
+        .mappings()
+        .all()
+    )
+    proposed_by_version: dict[str, list[AllocationItemOut]] = {}
+    baseline_by_version: dict[str, list[AllocationItemOut]] = {}
+    for ar in alloc_rows:
+        vid = str(ar["version_id"])
+        if int(ar["revision"]) != target_revs.get(vid):
+            continue
+        item = AllocationItemOut(
+            kind=str(ar["kind"]),
+            gateId=str(ar["gate_id"]),
+            slotStart=ar["slot_start"],
+            openingPct=int(ar["opening_pct"]),
+            isLocked=bool(ar["is_locked"]),
+            lockedBy=ar["locked_by"],
+        )
+        if ar["kind"] == "PROPOSED":
+            proposed_by_version.setdefault(vid, []).append(item)
+        elif ar["kind"] == "BASELINE":
+            baseline_by_version.setdefault(vid, []).append(item)
+
+    readiness_rows = (
+        db.execute(
+            text(
+                """
+                SELECT version_id, id, gate_id, state, reported_by,
+                       issue_type, note, reported_at, is_effective
+                FROM gate_readiness
+                WHERE version_id = ANY(:version_ids) AND is_effective = true
+                ORDER BY version_id ASC, gate_id ASC
+                """
+            ),
+            {"version_ids": version_ids},
+        )
+        .mappings()
+        .all()
+    )
+    readiness_by_version: dict[str, list[GateReadinessItemOut]] = {}
+    for rd in readiness_rows:
+        readiness_by_version.setdefault(str(rd["version_id"]), []).append(
+            GateReadinessItemOut(
+                id=str(rd["id"]),
+                gateId=str(rd["gate_id"]),
+                state=rd["state"],
+                reportedBy=rd["reported_by"],
+                issueType=rd["issue_type"],
+                note=rd["note"],
+                reportedAt=rd["reported_at"],
+                isEffective=bool(rd["is_effective"]),
+            )
+        )
+
+    out: list[DraftDetailResponse] = []
+    for version_row in version_rows:
+        vid = str(version_row["id"])
+        rev_row = rev_by_version.get(vid)
+        if rev_row is None:
+            raise ApiError(
+                status_code=500,
+                code="REVISION_MISSING",
+                message="Revisi jadwal tidak ditemukan.",
+            )
+        out.append(
+            DraftDetailResponse(
+                versionId=vid,
+                corridorId=str(version_row["corridor_id"]),
+                runId=version_row["run_id"],
+                versionNumber=int(version_row["version_number"]),
+                currentRevision=int(version_row["current_revision"]),
+                mode=SessionMode(version_row["mode"]),
+                planStatus=str(version_row["status"]),
+                validationStatus=str(rev_row["validation_status"]),
+                solverStatus=str(rev_row["solver_status"]),
+                inputSnapshotHash=str(rev_row["input_snapshot_hash"]),
+                candidateHash=str(rev_row["candidate_hash"]),
+                validatorVersion=str(rev_row["validator_version"]),
+                allocations=proposed_by_version.get(vid, []),
+                baselineAllocations=baseline_by_version.get(vid, []),
+                violations=list(rev_row["violations_json"] or []),
+                impactMetrics=rev_row["impact_metrics_json"],
+                rationales=list(rev_row["rationales_json"] or []),
+                readiness=readiness_by_version.get(vid, []),
+                approvedRevision=version_row["approved_revision"],
+                approvedCandidateHash=version_row["approved_candidate_hash"],
+                approvedBy=version_row["approved_by"],
+                approvedAt=version_row["approved_at"],
+                finalizedAt=version_row["finalized_at"],
+                supersededByVersionId=version_row["superseded_by_version_id"],
+                createdAt=version_row["created_at"],
+            )
+        )
+    return out
+
+
 def list_drafts(
     db: Session,
     *,
@@ -304,7 +449,7 @@ def list_drafts(
         .mappings()
         .all()
     )
-    return [_build_draft_detail(db, version_row=dict(r)) for r in rows]
+    return _build_draft_details_batch(db, version_rows=[dict(r) for r in rows])
 
 
 def get_draft_detail(
@@ -417,6 +562,16 @@ def patch_draft(
     state_map: dict[tuple[str, int], GateSlotState] = {
         (s.gate_id, s.slot_index): s for s in snapshot.gate_states
     }
+    # Hydrate all locks persisted in the current revision so patching another slot
+    # never triggers LOCK_FLAG_MISMATCH against previously locked allocations.
+    for (gid, norm_slot), alloc in proposed_map.items():
+        s_idx = slot_index_by_utc.get(norm_slot)
+        if s_idx is not None and (gid, s_idx) in state_map:
+            state_map[(gid, s_idx)] = state_map[(gid, s_idx)].model_copy(
+                update={"lock": alloc.opening_pct if alloc.is_locked else None}
+            )
+
+    seen_change_keys: set[tuple[str, datetime]] = set()
     for change in req.changes:
         if change.gate_id not in gate_ids:
             raise ApiError(
@@ -432,6 +587,16 @@ def patch_draft(
                 message=f"Slot '{change.slot_start.isoformat()}' di luar horizon rencana.",
             )
         key = (change.gate_id, norm_slot)
+        if key in seen_change_keys:
+            raise ApiError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message=(
+                    f"Perubahan ganda untuk pintu '{change.gate_id}' "
+                    f"pada slot '{change.slot_start.isoformat()}'."
+                ),
+            )
+        seen_change_keys.add(key)
         existing_alloc = proposed_map.get(key)
         slot_idx = slot_index_by_utc[norm_slot]
         prev_state = state_map.get((change.gate_id, slot_idx))
@@ -583,6 +748,96 @@ def patch_draft(
     return _build_draft_detail(db, version_row=refreshed)
 
 
+def _compute_approval_payload_hash(
+    *,
+    version_id: str,
+    expected_revision: int,
+    candidate_hash: str,
+) -> str:
+    payload = {
+        "versionId": version_id,
+        "expectedRevision": expected_revision,
+        "candidateHash": candidate_hash,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _to_violation_items(
+    raw_violations: list[dict[str, Any]] | None,
+    *,
+    corridor_id: str,
+    checked_revision: int,
+    input_snapshot_hash: str,
+) -> list[ViolationItem]:
+    items: list[ViolationItem] = []
+    valid_codes = {c.value for c in ViolationCode}
+    for raw in raw_violations or []:
+        if not isinstance(raw, dict):
+            continue
+        raw_code = str(raw.get("code") or "")
+        if raw_code not in valid_codes:
+            continue
+        parcel_id = raw.get("parcelId")
+        gate_id = raw.get("gateId")
+        zone_id = raw.get("zoneId")
+        if parcel_id:
+            obj_type, obj_id = "PARCEL", str(parcel_id)
+        elif gate_id:
+            obj_type, obj_id = "GATE", str(gate_id)
+        elif zone_id:
+            obj_type, obj_id = "ZONE", str(zone_id)
+        else:
+            obj_type, obj_id = "CORRIDOR", corridor_id
+
+        raw_val = raw.get("value")
+        raw_thr = raw.get("threshold")
+        try:
+            val_num = float(raw_val) if raw_val is not None else None
+        except (TypeError, ValueError):
+            val_num = None
+        try:
+            thr_num = float(raw_thr) if raw_thr is not None else None
+        except (TypeError, ValueError):
+            thr_num = None
+
+        items.append(
+            ViolationItem(
+                code=ViolationCode(raw_code),
+                objectType=obj_type,
+                objectId=obj_id,
+                slotStart=str(raw["slotStart"]) if raw.get("slotStart") is not None else None,
+                value=val_num,
+                threshold=thr_num,
+                unit=str(raw["unit"]) if raw.get("unit") is not None else None,
+                checkedRevision=checked_revision,
+                inputSnapshotHash=input_snapshot_hash,
+            )
+        )
+    return items
+
+
+def _snapshot_blocked_gate_ids(db: Session, *, run_id: str | None) -> set[str]:
+    if not run_id:
+        return set()
+    raw_snapshot = db.execute(
+        text("SELECT frozen_snapshot_json FROM agent_runs WHERE id = :run_id"),
+        {"run_id": run_id},
+    ).scalar_one_or_none()
+    if not isinstance(raw_snapshot, dict):
+        return set()
+    states = raw_snapshot.get("gateStates") or raw_snapshot.get("gate_states") or []
+    blocked: set[str] = set()
+    for s in states:
+        if not isinstance(s, dict):
+            continue
+        if s.get("blocked"):
+            gid = s.get("gateId") or s.get("gate_id")
+            if gid:
+                blocked.add(str(gid))
+    return blocked
+
+
 def approve_draft(
     db: Session,
     *,
@@ -594,6 +849,52 @@ def approve_draft(
     row = _load_scoped_version(db, version_id=version_id, session=session, for_update=True)
     corridor_id = str(row["corridor_id"])
     ensure_coordinator(corridor_id, session)
+
+    approval_payload_hash = (
+        _compute_approval_payload_hash(
+            version_id=version_id,
+            expected_revision=req.expected_revision,
+            candidate_hash=req.candidate_hash,
+        )
+        if req.idempotency_key
+        else None
+    )
+    if req.idempotency_key and approval_payload_hash is not None:
+        existing_idem = (
+            db.execute(
+                text(
+                    """
+                    SELECT id, approval_payload_hash
+                    FROM schedule_versions
+                    WHERE corridor_id = :corridor_id
+                      AND mode = :mode
+                      AND isolation_session_id = :isolation_session_id
+                      AND approval_idempotency_key = :idem_key
+                    LIMIT 1
+                    """
+                ),
+                {
+                    "corridor_id": corridor_id,
+                    "mode": session.mode.value,
+                    "isolation_session_id": session.isolation_session_id,
+                    "idem_key": req.idempotency_key,
+                },
+            )
+            .mappings()
+            .first()
+        )
+        if existing_idem is not None:
+            if (
+                str(existing_idem["id"]) == version_id
+                and existing_idem["approval_payload_hash"] == approval_payload_hash
+            ):
+                return _build_draft_detail(db, version_row=row)
+            raise ApiError(
+                status_code=409,
+                code="IDEMPOTENCY_PAYLOAD_MISMATCH",
+                message="idempotencyKey sudah dipakai untuk persetujuan dengan isi berbeda.",
+                current_revision=int(row["current_revision"]),
+            )
 
     # Idempotent replay if already approved/final with matching revision and hash.
     if row["status"] in ("APPROVED_PENDING_READINESS", "FINAL"):
@@ -622,7 +923,7 @@ def approve_draft(
         db.execute(
             text(
                 """
-                SELECT validation_status, candidate_hash, violations_json
+                SELECT input_snapshot_hash, validation_status, candidate_hash, violations_json
                 FROM schedule_revisions
                 WHERE version_id = :version_id AND revision = :revision
                 """
@@ -640,11 +941,18 @@ def approve_draft(
             current_revision=current_rev,
         )
     if rev_row["validation_status"] != "VALID":
+        violation_items = _to_violation_items(
+            rev_row["violations_json"],
+            corridor_id=corridor_id,
+            checked_revision=req.expected_revision,
+            input_snapshot_hash=str(rev_row["input_snapshot_hash"]),
+        )
         raise ApiError(
             status_code=422,
             code="VALIDATION_FAILED",
             message="Hanya revisi berstatus VALID yang boleh disetujui.",
             current_revision=current_rev,
+            violations=violation_items,
         )
 
     gate_rows = (
@@ -662,6 +970,8 @@ def approve_draft(
         .scalars()
         .all()
     )
+    blocked_in_snapshot = _snapshot_blocked_gate_ids(db, run_id=row["run_id"])
+    gate_rows = [g for g in gate_rows if str(g) not in blocked_in_snapshot]
     if not gate_rows:
         raise ApiError(
             status_code=422,
@@ -671,26 +981,75 @@ def approve_draft(
         )
 
     now_utc = datetime.now(UTC)
-    db.execute(
-        text(
-            """
-            UPDATE schedule_versions
-               SET status = 'APPROVED_PENDING_READINESS',
-                   approved_revision = :rev,
-                   approved_candidate_hash = :hash,
-                   approved_by = :actor,
-                   approved_at = :now
-             WHERE id = :version_id
-            """
-        ),
-        {
-            "version_id": version_id,
-            "rev": req.expected_revision,
-            "hash": req.candidate_hash,
-            "actor": session.user_id,
-            "now": now_utc,
-        },
-    )
+
+    def _update_approved_version() -> None:
+        db.execute(
+            text(
+                """
+                UPDATE schedule_versions
+                   SET status = 'APPROVED_PENDING_READINESS',
+                       approved_revision = :rev,
+                       approved_candidate_hash = :hash,
+                       approved_by = :actor,
+                       approved_at = :now,
+                       approval_idempotency_key = :idem_key,
+                       approval_payload_hash = :idem_hash
+                 WHERE id = :version_id
+                """
+            ),
+            {
+                "version_id": version_id,
+                "rev": req.expected_revision,
+                "hash": req.candidate_hash,
+                "actor": session.user_id,
+                "now": now_utc,
+                "idem_key": req.idempotency_key,
+                "idem_hash": approval_payload_hash,
+            },
+        )
+
+    if req.idempotency_key and approval_payload_hash is not None:
+        try:
+            with db.begin_nested():
+                _update_approved_version()
+        except IntegrityError:
+            existing_idem = (
+                db.execute(
+                    text(
+                        """
+                        SELECT id, approval_payload_hash
+                        FROM schedule_versions
+                        WHERE corridor_id = :corridor_id
+                          AND mode = :mode
+                          AND isolation_session_id = :isolation_session_id
+                          AND approval_idempotency_key = :idem_key
+                        LIMIT 1
+                        """
+                    ),
+                    {
+                        "corridor_id": corridor_id,
+                        "mode": session.mode.value,
+                        "isolation_session_id": session.isolation_session_id,
+                        "idem_key": req.idempotency_key,
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if (
+                existing_idem is not None
+                and str(existing_idem["id"]) == version_id
+                and existing_idem["approval_payload_hash"] == approval_payload_hash
+            ):
+                return _build_draft_detail(db, version_row=row)
+            raise ApiError(
+                status_code=409,
+                code="IDEMPOTENCY_PAYLOAD_MISMATCH",
+                message="idempotencyKey sudah dipakai untuk persetujuan dengan isi berbeda.",
+                current_revision=int(row["current_revision"]),
+            ) from None
+    else:
+        _update_approved_version()
 
     db.execute(
         text(
@@ -840,9 +1199,11 @@ def _build_public_projection(
         .mappings()
         .all()
     )
+    corridor_tz = ZoneInfo(str(corridor["timezone"]))
     by_slot: dict[datetime, dict[str, int]] = {}
     for r in alloc_rows:
-        by_slot.setdefault(r["slot_start"], {})[str(r["gate_id"])] = int(r["opening_pct"])
+        slot_local = r["slot_start"].astimezone(corridor_tz)
+        by_slot.setdefault(slot_local, {})[str(r["gate_id"])] = int(r["opening_pct"])
 
     sorted_slots = sorted(by_slot.items(), key=lambda item: item[0])
     schedule = [
@@ -851,7 +1212,7 @@ def _build_public_projection(
             "slotEnd": (
                 sorted_slots[idx + 1][0].isoformat()
                 if idx + 1 < len(sorted_slots)
-                else datetime.fromtimestamp(start.timestamp() + 3600, tz=start.tzinfo).isoformat()
+                else (start + timedelta(hours=1)).isoformat()
             ),
             "openings": openings,
         }
@@ -870,8 +1231,8 @@ def _build_public_projection(
         "versionNumber": int(version_row["version_number"]),
         "effectiveFrom": effective_from,
         "publishedAt": published_at.isoformat(),
-        "source": "OPERATIONAL" if is_ops else "SYNTHETIC_DEMO_FIXTURE",
-        "executionKind": "FINAL_SCHEDULE" if is_ops else "ILLUSTRATIVE_SEED",
+        "source": "OPERATIONAL" if is_ops else "DEMO_SOLVER",
+        "executionKind": "FINAL_SCHEDULE" if is_ops else "DEMO_FINAL_SCHEDULE",
         "freshness": "FRESH",
         "modelStatus": {
             "code": "ADVISORY_ONLY",
@@ -976,6 +1337,25 @@ def record_gate_readiness(
             ),
             {"version_id": version_id, "rev": approved_rev, "id": rd_row["id"]},
         )
+        # Build replanning run BEFORE marking the current version SUPERSEDED so
+        # _load_active_locks preserves coordinator locks from this version.
+        replan_req = CreateRunRequest(
+            corridorId=corridor_id,
+            instruction=(
+                f"Susun ulang jadwal koridor {corridor_id} "
+                f"setelah pintu {req.gate_id} dilaporkan terhambat."
+            ),
+            triggerType="GATE_BLOCKED",
+            parentRunId=row["run_id"],
+        )
+        replan_accepted, replan_job = create_run_record(
+            db,
+            session=session,
+            req=replan_req,
+            blocked_gate_ids=(req.gate_id,),
+            commit=False,
+        )
+
         db.execute(
             text("UPDATE schedule_versions SET status = 'SUPERSEDED' WHERE id = :version_id"),
             {"version_id": version_id},
@@ -996,21 +1376,6 @@ def record_gate_readiness(
             },
             outcome="ALLOWED",
             correlation_id=correlation_id,
-        )
-        db.commit()
-
-        # Trigger a fresh replanning run honoring the newly blocked gate.
-        replan_req = CreateRunRequest(
-            corridorId=corridor_id,
-            instruction=f"Susun ulang jadwal setelah pintu {req.gate_id} dilaporkan terhambat.",
-            triggerType="GATE_BLOCKED",
-            parentRunId=row["run_id"],
-        )
-        replan_accepted, replan_job = create_run_record(
-            db,
-            session=session,
-            req=replan_req,
-            blocked_gate_ids=(req.gate_id,),
         )
         if row["run_id"]:
             _append_run_event(
@@ -1033,7 +1398,7 @@ def record_gate_readiness(
                     },
                 },
             )
-            db.commit()
+        db.commit()
 
         refreshed = _load_scoped_version(db, version_id=version_id, session=session)
         return (
@@ -1133,73 +1498,42 @@ def record_gate_readiness(
 
         # SANDBOX NEVER writes to corridor_publications.
         if mode != SessionMode.SANDBOX:
-            existing_pub = db.execute(
-                text(
-                    """
-                    SELECT id
-                    FROM corridor_publications
-                    WHERE corridor_id = :corridor_id
-                      AND mode = :mode
-                      AND isolation_session_id = :isolation_session_id
-                    FOR UPDATE
-                    """
-                ),
-                {
-                    "corridor_id": corridor_id,
-                    "mode": mode.value,
-                    "isolation_session_id": session.isolation_session_id,
-                },
-            ).scalar_one_or_none()
             projection = _build_public_projection(
                 db,
                 corridor_id=corridor_id,
                 version_row=row,
                 published_at=now_utc,
             )
-            if existing_pub is not None:
-                db.execute(
-                    text(
-                        """
-                        UPDATE corridor_publications
-                           SET publication_state = 'PUBLISHED',
-                               active_version_id = :version_id,
-                               published_at = :now,
-                               public_payload_projection_json = CAST(:payload AS jsonb)
-                         WHERE id = :id
-                        """
-                    ),
-                    {
-                        "id": existing_pub,
-                        "version_id": version_id,
-                        "now": now_utc,
-                        "payload": json.dumps(projection),
-                    },
-                )
-            else:
-                db.execute(
-                    text(
-                        """
-                        INSERT INTO corridor_publications (
-                            id, corridor_id, mode, isolation_session_id,
-                            publication_state, active_version_id, published_at,
-                            public_payload_projection_json
-                        )
-                        VALUES (
-                            :id, :corridor_id, :mode, :isolation_session_id,
-                            'PUBLISHED', :version_id, :now, CAST(:payload AS jsonb)
-                        )
-                        """
-                    ),
-                    {
-                        "id": f"pub_{uuid4().hex[:16]}",
-                        "corridor_id": corridor_id,
-                        "mode": mode.value,
-                        "isolation_session_id": session.isolation_session_id,
-                        "version_id": version_id,
-                        "now": now_utc,
-                        "payload": json.dumps(projection),
-                    },
-                )
+            db.execute(
+                text(
+                    """
+                    INSERT INTO corridor_publications (
+                        id, corridor_id, mode, isolation_session_id,
+                        publication_state, active_version_id, published_at,
+                        public_payload_projection_json
+                    )
+                    VALUES (
+                        :id, :corridor_id, :mode, :isolation_session_id,
+                        'PUBLISHED', :version_id, :now, CAST(:payload AS jsonb)
+                    )
+                    ON CONFLICT (corridor_id, mode, isolation_session_id)
+                    DO UPDATE SET
+                        publication_state = 'PUBLISHED',
+                        active_version_id = EXCLUDED.active_version_id,
+                        published_at = EXCLUDED.published_at,
+                        public_payload_projection_json = EXCLUDED.public_payload_projection_json
+                    """
+                ),
+                {
+                    "id": f"pub_{uuid4().hex[:16]}",
+                    "corridor_id": corridor_id,
+                    "mode": mode.value,
+                    "isolation_session_id": session.isolation_session_id,
+                    "version_id": version_id,
+                    "now": now_utc,
+                    "payload": json.dumps(projection),
+                },
+            )
             published = True
 
         _write_audit(

@@ -18,7 +18,14 @@ from sqlalchemy import create_engine, text
 from subakti_api.auth.security import generate_session_token
 from subakti_api.config import settings
 from subakti_api.main import app
+from subakti_api.planning.contracts import FrozenSnapshot
 from subakti_api.schemas.auth import SessionMode
+from subakti_api.services.planning_adapters import (
+    _GLOBAL_SAVER,
+    DbWeatherPort,
+    build_frozen_snapshot_dict,
+)
+from subakti_api.services.snapshot_service import build_corridor_snapshot
 
 API_ROOT = Path(__file__).resolve().parents[2]
 DATABASE_URL = os.getenv("DATABASE_URL") or settings.database_url
@@ -248,6 +255,13 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
         assert r_mismatch.status_code == 409
         assert r_mismatch.json()["error"]["code"] == "IDEMPOTENCY_PAYLOAD_MISMATCH"
 
+        r_mismatch_horizon = client.post(
+            "/api/v1/runs",
+            json={**req_body, "horizonDate": "2026-12-20"},
+        )
+        assert r_mismatch_horizon.status_code == 409
+        assert r_mismatch_horizon.json()["error"]["code"] == "IDEMPOTENCY_PAYLOAD_MISMATCH"
+
         # 2. SSE trace streaming + Last-Event-ID resume
         r_sse = client.get(f"/api/v1/runs/{run_id}/stream")
         assert r_sse.status_code == 200
@@ -312,11 +326,57 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
         assert r_stale.json()["error"]["code"] == "REVISION_CONFLICT"
         assert r_stale.json()["error"]["currentRevision"] == 2
 
-        # 6. Invalid override (off-grid 55%) -> rev 3 INVALID -> approve blocked 422
-        r_patch_bad = client.patch(
+        # Duplicate change key rejected (422 VALIDATION_ERROR)
+        r_dup = client.patch(
             f"/api/v1/drafts/{version_id}",
             json={
                 "expectedRevision": 2,
+                "changes": [
+                    {"gateId": "T-04", "slotStart": sample_slot, "openingPct": 20},
+                    {"gateId": "T-04", "slotStart": sample_slot, "openingPct": 30},
+                ],
+            },
+        )
+        assert r_dup.status_code == 422
+        assert r_dup.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # Patch a DIFFERENT gate at sample_slot -> rev 3 VALID & prior T-04 lock preserved
+        t01_opening = next(
+            a["openingPct"]
+            for a in rev2["allocations"]
+            if a["gateId"] == "T-01" and a["slotStart"] == sample_slot
+        )
+        r_patch_other = client.patch(
+            f"/api/v1/drafts/{version_id}",
+            json={
+                "expectedRevision": 2,
+                "changes": [
+                    {
+                        "gateId": "T-01",
+                        "slotStart": sample_slot,
+                        "openingPct": t01_opening,
+                        "isLocked": False,
+                    }
+                ],
+            },
+        )
+        assert r_patch_other.status_code == 200, r_patch_other.text
+        rev3_valid = r_patch_other.json()
+        assert rev3_valid["currentRevision"] == 3
+        assert rev3_valid["validationStatus"] == "VALID"
+        t04_after = next(
+            a
+            for a in rev3_valid["allocations"]
+            if a["gateId"] == "T-04" and a["slotStart"] == sample_slot
+        )
+        assert t04_after["isLocked"] is True
+        assert t04_after["openingPct"] == 20
+
+        # 6. Invalid override (off-grid 55%) -> rev 4 INVALID -> approve blocked 422 with violations
+        r_patch_bad = client.patch(
+            f"/api/v1/drafts/{version_id}",
+            json={
+                "expectedRevision": 3,
                 "changes": [
                     {
                         "gateId": "T-04",
@@ -328,15 +388,18 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
             },
         )
         assert r_patch_bad.status_code == 200
-        rev3 = r_patch_bad.json()
-        assert rev3["validationStatus"] == "INVALID"
+        rev4_bad = r_patch_bad.json()
+        assert rev4_bad["validationStatus"] == "INVALID"
 
         r_approve_bad = client.post(
             f"/api/v1/drafts/{version_id}/approve",
-            json={"expectedRevision": 3, "candidateHash": rev3["candidateHash"]},
+            json={"expectedRevision": 4, "candidateHash": rev4_bad["candidateHash"]},
         )
         assert r_approve_bad.status_code == 422
-        assert r_approve_bad.json()["error"]["code"] == "VALIDATION_FAILED"
+        err_bad = r_approve_bad.json()["error"]
+        assert err_bad["code"] == "VALIDATION_FAILED"
+        assert len(err_bad["violations"]) >= 1
+        assert err_bad["violations"][0]["code"] == "GRID_VIOLATION"
 
         # Stale approve hash -> 409
         r_approve_stale = client.post(
@@ -346,11 +409,11 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
         assert r_approve_stale.status_code == 409
         assert r_approve_stale.json()["error"]["code"] == "REVISION_CONFLICT"
 
-        # 7. Fix back to valid -> rev 4 VALID -> approve -> readiness -> FINAL
+        # 7. Fix back to valid -> rev 5 VALID -> approve (with idempotencyKey) -> readiness -> FINAL
         r_patch_fix = client.patch(
             f"/api/v1/drafts/{version_id}",
             json={
-                "expectedRevision": 3,
+                "expectedRevision": 4,
                 "changes": [
                     {
                         "gateId": "T-04",
@@ -362,13 +425,17 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
             },
         )
         assert r_patch_fix.status_code == 200
-        rev4 = r_patch_fix.json()
-        assert rev4["currentRevision"] == 4
-        assert rev4["validationStatus"] == "VALID"
+        rev5 = r_patch_fix.json()
+        assert rev5["currentRevision"] == 5
+        assert rev5["validationStatus"] == "VALID"
 
         r_approve = client.post(
             f"/api/v1/drafts/{version_id}/approve",
-            json={"expectedRevision": 4, "candidateHash": rev4["candidateHash"]},
+            json={
+                "expectedRevision": 5,
+                "candidateHash": rev5["candidateHash"],
+                "idempotencyKey": "idem-app-1",
+            },
         )
         assert r_approve.status_code == 200, r_approve.text
         approved = r_approve.json()
@@ -376,6 +443,28 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
         required_gates = [g["gateId"] for g in approved["readiness"]]
         assert len(required_gates) == 4
         assert all(g["state"] == "PENDING" for g in approved["readiness"])
+
+        # Idempotent approve replay + payload mismatch check
+        r_app_replay = client.post(
+            f"/api/v1/drafts/{version_id}/approve",
+            json={
+                "expectedRevision": 5,
+                "candidateHash": rev5["candidateHash"],
+                "idempotencyKey": "idem-app-1",
+            },
+        )
+        assert r_app_replay.status_code == 200
+
+        r_app_mismatch = client.post(
+            f"/api/v1/drafts/{version_id}/approve",
+            json={
+                "expectedRevision": 4,
+                "candidateHash": rev4_bad["candidateHash"],
+                "idempotencyKey": "idem-app-1",
+            },
+        )
+        assert r_app_mismatch.status_code == 409
+        assert r_app_mismatch.json()["error"]["code"] == "IDEMPOTENCY_PAYLOAD_MISMATCH"
 
         # Confirm first 3 gates -> still pending
         for gid in required_gates[:-1]:
@@ -396,6 +485,51 @@ def test_demo_full_lifecycle_sse_override_conflict_approve_readiness_and_publish
         assert final_body["finalized"] is True
         assert final_body["published"] is True
         assert final_body["draft"]["planStatus"] == "FINAL"
+
+        # AI-06 reproducibility metadata + DEMO final public projection labels/timezone
+        with seeded_db.connect() as conn:
+            run_meta = (
+                conn.execute(
+                    text(
+                        """
+                        SELECT solver_params_json, num_workers, time_limit_sec, random_seed
+                        FROM agent_runs WHERE id = :rid
+                        """
+                    ),
+                    {"rid": run_id},
+                )
+                .mappings()
+                .one()
+            )
+            assert run_meta["solver_params_json"] is not None
+            assert run_meta["num_workers"] is not None
+            assert run_meta["time_limit_sec"] is not None
+            assert run_meta["random_seed"] is not None
+
+            demo_proj = conn.execute(
+                text(
+                    """
+                    SELECT public_payload_projection_json
+                    FROM corridor_publications
+                    WHERE active_version_id = :vid
+                    """
+                ),
+                {"vid": version_id},
+            ).scalar_one()
+            assert demo_proj["executionKind"] == "DEMO_FINAL_SCHEDULE"
+            assert demo_proj["source"] == "DEMO_SOLVER"
+            assert demo_proj["schedule"][0]["slotStart"].endswith("+08:00")
+
+        # List endpoints work without N+1 errors or duplicates
+        r_runs = client.get("/api/v1/runs")
+        assert r_runs.status_code == 200
+        run_ids_listed = [r["runId"] for r in r_runs.json()]
+        assert len(run_ids_listed) == len(set(run_ids_listed))
+        assert run_id in run_ids_listed
+
+        r_drafts = client.get("/api/v1/drafts")
+        assert r_drafts.status_code == 200
+        assert any(d["versionId"] == version_id for d in r_drafts.json())
 
         # Audit trail contains patch, approve, readiness, finalize
         with seeded_db.connect() as conn:
@@ -511,15 +645,25 @@ def test_sandbox_isolation_and_rbac_and_operational_publish(seeded_db) -> None:
         assert r_gk.status_code == 403
 
         # 3. SANDBOX full lifecycle NEVER writes to corridor_publications
-        r_sbx = client.post(
+        sbx_body = {
+            "corridorId": CORRIDOR_ID,
+            "idempotencyKey": "idem-sbx-t09",
+            "sandboxScenario": {"rainfallMultiplier": 1.2, "blockedGateIds": ["T-03"]},
+        }
+        r_sbx = client.post("/api/v1/runs", headers=sandbox_coord, json=sbx_body)
+        assert r_sbx.status_code == 202
+
+        r_sbx_mismatch = client.post(
             "/api/v1/runs",
             headers=sandbox_coord,
             json={
-                "corridorId": CORRIDOR_ID,
-                "sandboxScenario": {"rainfallMultiplier": 1.2, "blockedGateIds": ["T-03"]},
+                **sbx_body,
+                "sandboxScenario": {"rainfallMultiplier": 2.5, "blockedGateIds": ["T-03"]},
             },
         )
-        assert r_sbx.status_code == 202
+        assert r_sbx_mismatch.status_code == 409
+        assert r_sbx_mismatch.json()["error"]["code"] == "IDEMPOTENCY_PAYLOAD_MISMATCH"
+
         sbx_run = client.get(f"/api/v1/runs/{r_sbx.json()['runId']}", headers=sandbox_coord).json()
         sbx_ver = sbx_run["draftVersionId"]
         sbx_draft = client.get(f"/api/v1/drafts/{sbx_ver}", headers=sandbox_coord).json()
@@ -532,6 +676,10 @@ def test_sandbox_isolation_and_rbac_and_operational_publish(seeded_db) -> None:
             },
         )
         assert r_sbx_app.status_code == 200
+        # Snapshot-blocked gate T-03 MUST be excluded from readiness obligations
+        sbx_readiness_gates = [g["gateId"] for g in r_sbx_app.json()["readiness"]]
+        assert "T-03" not in sbx_readiness_gates
+        assert len(sbx_readiness_gates) == 3
         for g in r_sbx_app.json()["readiness"]:
             r_rd = client.post(
                 f"/api/v1/drafts/{sbx_ver}/readiness",
@@ -604,3 +752,358 @@ def test_sandbox_isolation_and_rbac_and_operational_publish(seeded_db) -> None:
         assert len(pub["schedule"]) == 24
         assert "user" not in json.dumps(pub).lower()
         assert PUBLIC_SLUG != ops_slug
+
+
+def test_restart_resilient_resume_updates_agent_run(seeded_db) -> None:
+    with TestClient(app) as client:
+        _demo_login(client, "coord_1")
+
+        r_start = client.post(
+            "/api/v1/runs",
+            json={"corridorId": CORRIDOR_ID, "instruction": "Uji restart checkpointer."},
+        )
+        assert r_start.status_code == 202
+        run_id = r_start.json()["runId"]
+        run_detail = client.get(f"/api/v1/runs/{run_id}").json()
+        version_id = run_detail["draftVersionId"]
+        draft = client.get(f"/api/v1/drafts/{version_id}").json()
+
+        # Simulate process restart losing in-memory LangGraph checkpoints.
+        _GLOBAL_SAVER.storage.clear()
+
+        r_app = client.post(
+            f"/api/v1/drafts/{version_id}/approve",
+            json={
+                "expectedRevision": draft["currentRevision"],
+                "candidateHash": draft["candidateHash"],
+            },
+        )
+        assert r_app.status_code == 200
+
+        after_run = client.get(f"/api/v1/runs/{run_id}").json()
+        assert after_run["status"] == "COMPLETED"
+        assert after_run["outcome"] == "HUMAN_APPROVED"
+        assert after_run["finishedAt"] is not None
+        assert any(ev["eventType"] == "human_decision" for ev in after_run["trace"])
+
+
+def test_ops_gatekeeper_blocked_replan_preserves_locks_and_excludes_gate(seeded_db) -> None:
+    cid = "cor-ops-replan-t09"
+    slug = "ops-replan-t09"
+    now = datetime.now(UTC)
+    day_start = now.astimezone(WITA).replace(hour=0, minute=0, second=0, microsecond=0)
+    with seeded_db.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO corridors (id, name, public_slug, timezone, origin)
+                VALUES (:id, 'Koridor Replan Ops', :slug, 'Asia/Makassar', 'OPERATIONAL_SEED')
+                ON CONFLICT (id) DO NOTHING
+                """
+            ),
+            {"id": cid, "slug": slug},
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO zones (
+                    id, corridor_id, name, zone_type, safe_capacity, capacity_unit,
+                    base_flow, unit_basis, origin
+                )
+                VALUES
+                    (:z_src, :cid, 'Hulu', 'UPSTREAM_INFLOW', 30.0, 'sm', 2.0,
+                     'SYNTHETIC_MODEL', 'OPERATIONAL_SEED'),
+                    (:z_dst, :cid, 'hilir', 'DOWNSTREAM_DRAINAGE', 25.0, 'sm', 2.0,
+                     'SYNTHETIC_MODEL', 'OPERATIONAL_SEED')
+                ON CONFLICT (id) DO NOTHING
+                """
+            ),
+            {"cid": cid, "z_src": f"{cid}-src", "z_dst": f"{cid}-dst"},
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO gates (
+                    id, corridor_id, name, from_zone_id, to_zone_id, max_discharge,
+                    actual_opening_pct, observed_at, condition, origin
+                )
+                VALUES
+                    (:g1, :cid, 'Pintu 1', :z_src, :z_dst, 10.0, 40, :obs,
+                     'OPERATIONAL', 'OPERATIONAL_SEED'),
+                    (:g2, :cid, 'Pintu 2', :z_src, :z_dst, 10.0, 20, :obs,
+                     'OPERATIONAL', 'OPERATIONAL_SEED')
+                ON CONFLICT (id) DO NOTHING
+                """
+            ),
+            {
+                "cid": cid,
+                "g1": f"{cid}-g1",
+                "g2": f"{cid}-g2",
+                "z_src": f"{cid}-src",
+                "z_dst": f"{cid}-dst",
+                "obs": now,
+            },
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO economic_clusters (
+                    id, corridor_id, zone_id, name, unit_count, overlap_status, origin
+                )
+                VALUES
+                    (:c1, :cid, :z_dst, 'Klaster Terverifikasi', 5,
+                     'DISJOINT_VERIFIED', 'OPERATIONAL_SEED'),
+                    (:c2, :cid, :z_dst, 'Klaster Belum Diketahui', 8,
+                     'UNKNOWN', 'OPERATIONAL_SEED')
+                ON CONFLICT (id) DO NOTHING
+                """
+            ),
+            {"cid": cid, "c1": f"{cid}-c1", "c2": f"{cid}-c2", "z_dst": f"{cid}-dst"},
+        )
+        wx_id = f"wx_{cid}_ops"
+        conn.execute(
+            text(
+                """
+                INSERT INTO weather_snapshots (
+                    id, corridor_id, source, source_variable, fetched_at,
+                    freshness, completeness, mode, isolation_session_id
+                )
+                VALUES (
+                    :wx_id, :cid, 'OPEN_METEO', 'precipitation', :now,
+                    'FRESH', 'COMPLETE', 'OPERATIONAL', ''
+                )
+                ON CONFLICT (id) DO NOTHING
+                """
+            ),
+            {"wx_id": wx_id, "cid": cid, "now": now},
+        )
+        for hour in range(24):
+            s_start = day_start + timedelta(hours=hour)
+            s_end = s_start + timedelta(hours=1)
+            for role in ("UPSTREAM", "DOWNSTREAM"):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO weather_snapshot_slots (
+                            weather_snapshot_id, location_role, slot_start, slot_end,
+                            precipitation_mm, missing_reason
+                        )
+                        VALUES (:wx_id, :role, :s_start, :s_end, 4.0, NULL)
+                        ON CONFLICT DO NOTHING
+                        """
+                    ),
+                    {"wx_id": wx_id, "role": role, "s_start": s_start, "s_end": s_end},
+                )
+
+    coord = _create_session(
+        seeded_db,
+        user_id="usr-ops-replan-coord",
+        role="COORDINATOR",
+        mode=SessionMode.OPERATIONAL,
+        corridor_ids=[cid],
+        isolation_session_id="",
+    )
+    gk1 = _create_session(
+        seeded_db,
+        user_id="usr-ops-replan-g1",
+        role="GATEKEEPER",
+        mode=SessionMode.OPERATIONAL,
+        corridor_ids=[cid],
+        assigned_gate_id=f"{cid}-g1",
+        isolation_session_id="",
+    )
+    gk2 = _create_session(
+        seeded_db,
+        user_id="usr-ops-replan-g2",
+        role="GATEKEEPER",
+        mode=SessionMode.OPERATIONAL,
+        corridor_ids=[cid],
+        assigned_gate_id=f"{cid}-g2",
+        isolation_session_id="",
+    )
+
+    # Verify cluster mapping & SANDBOX rainfallMultiplier on non-NULL base_flow and DbWeatherPort
+    from sqlalchemy.orm import sessionmaker
+
+    from subakti_api.schemas.auth import UserRole
+    from subakti_api.services.auth_service import AuthenticatedSession
+
+    sf = sessionmaker(bind=seeded_db)
+    with sf() as db:
+        snap_out = build_corridor_snapshot(
+            db,
+            corridor_id=cid,
+            session=AuthenticatedSession(
+                session_id="ses-unit-sbx",
+                user_id="usr-ops-replan-coord",
+                username="u",
+                display_name="u",
+                role=UserRole.COORDINATOR,
+                allowed_corridor_ids=(cid,),
+                assigned_gate_id=None,
+                is_demo=False,
+                mode=SessionMode.SANDBOX,
+                isolation_session_id="sbx-check-rain",
+                expires_at=now + timedelta(hours=1),
+            ),
+            now=now,
+        )
+    # Re-build snapshot_out using OPERATIONAL weather (since SANDBOX has ephemeral fixture)
+    with sf() as db:
+        ops_snap_out = build_corridor_snapshot(
+            db,
+            corridor_id=cid,
+            session=AuthenticatedSession(
+                session_id="ses-unit-ops",
+                user_id="usr-ops-replan-coord",
+                username="u",
+                display_name="u",
+                role=UserRole.COORDINATOR,
+                allowed_corridor_ids=(cid,),
+                assigned_gate_id=None,
+                is_demo=False,
+                mode=SessionMode.OPERATIONAL,
+                isolation_session_id="",
+                expires_at=now + timedelta(hours=1),
+            ),
+            now=now,
+        )
+    frozen_dict = build_frozen_snapshot_dict(ops_snap_out, mode=SessionMode.OPERATIONAL)
+    frozen = FrozenSnapshot.model_validate(frozen_dict)
+    by_cluster = {c.id: c.unit_ids for c in frozen.clusters}
+    assert by_cluster[f"{cid}-c1"] is not None
+    assert len(set(by_cluster[f"{cid}-c1"])) == 5
+    assert by_cluster[f"{cid}-c2"] is None
+
+    # DbWeatherPort scales rainfall when mode=SANDBOX and rainfall_multiplier != 1.0
+    wx_scaled = DbWeatherPort(
+        ops_snap_out, mode=SessionMode.SANDBOX, rainfall_multiplier=2.5
+    ).get_forecast(corridor_id=cid, slot_starts=frozen.slot_starts)
+    assert wx_scaled.points[0].upstream_mm == 10
+    assert wx_scaled.points[0].downstream_mm == 10
+
+    # Non-NULL base_flow on hilir zone still reacts to rainfall_multiplier in SANDBOX
+    sbx_ops_shaped = ops_snap_out.model_copy(
+        update={
+            "topology": ops_snap_out.topology.model_copy(
+                update={
+                    "zones": [
+                        z.model_copy(update={"zone_id": "hilir"})
+                        if z.zone_id == f"{cid}-dst"
+                        else z
+                        for z in ops_snap_out.topology.zones
+                    ],
+                    "gates": [
+                        g.model_copy(update={"to_zone_id": "hilir"})
+                        for g in ops_snap_out.topology.gates
+                    ],
+                    "clusters": [
+                        c.model_copy(update={"zone_id": "hilir"})
+                        for c in ops_snap_out.topology.clusters
+                    ],
+                }
+            )
+        }
+    )
+    frozen_scaled = FrozenSnapshot.model_validate(
+        build_frozen_snapshot_dict(
+            sbx_ops_shaped, mode=SessionMode.SANDBOX, rainfall_multiplier=2.0
+        )
+    )
+    hilir_zone = next(z for z in frozen_scaled.zones if z.id == "hilir")
+    # base_flow was 2.0 sm (20) + round(4.0 * 3.0 * (2.0 - 1.0)) = 32
+    assert hilir_zone.base_flow[0].value == 32
+    assert snap_out.corridor.corridor_id == cid
+
+    with TestClient(app) as client:
+        # 1. Start run, lock g1 slot 0 in rev 2, approve rev 2
+        r_run = client.post(
+            "/api/v1/runs",
+            headers=coord,
+            json={"corridorId": cid, "instruction": "Jadwal 2 pintu ops."},
+        )
+        assert r_run.status_code == 202
+        run_id = r_run.json()["runId"]
+        ver_id = client.get(f"/api/v1/runs/{run_id}", headers=coord).json()["draftVersionId"]
+        draft = client.get(f"/api/v1/drafts/{ver_id}", headers=coord).json()
+        slot0 = draft["allocations"][0]["slotStart"]
+
+        r_lock = client.patch(
+            f"/api/v1/drafts/{ver_id}",
+            headers=coord,
+            json={
+                "expectedRevision": draft["currentRevision"],
+                "changes": [
+                    {
+                        "gateId": f"{cid}-g1",
+                        "slotStart": slot0,
+                        "openingPct": 30,
+                        "isLocked": True,
+                    }
+                ],
+            },
+        )
+        assert r_lock.status_code == 200, r_lock.text
+        rev2 = r_lock.json()
+        assert rev2["validationStatus"] == "VALID"
+
+        r_app = client.post(
+            f"/api/v1/drafts/{ver_id}/approve",
+            headers=coord,
+            json={
+                "expectedRevision": rev2["currentRevision"],
+                "candidateHash": rev2["candidateHash"],
+            },
+        )
+        assert r_app.status_code == 200
+        assert {g["gateId"] for g in r_app.json()["readiness"]} == {f"{cid}-g1", f"{cid}-g2"}
+
+        # 2. Gatekeeper for g2 reports BLOCKED -> full-corridor replan triggered
+        r_blk = client.post(
+            f"/api/v1/drafts/{ver_id}/readiness",
+            headers=gk2,
+            json={
+                "gateId": f"{cid}-g2",
+                "state": "BLOCKED",
+                "issueType": "MECHANICAL_FAILURE",
+            },
+        )
+        assert r_blk.status_code == 200, r_blk.text
+        replan_run_id = r_blk.json()["replanRunId"]
+        assert replan_run_id is not None
+
+        replan_run = client.get(f"/api/v1/runs/{replan_run_id}", headers=coord).json()
+        assert replan_run["triggerType"] == "GATE_BLOCKED"
+        replan_ver = replan_run["draftVersionId"]
+        assert replan_ver is not None
+        replan_draft = client.get(f"/api/v1/drafts/{replan_ver}", headers=coord).json()
+        assert {a["gateId"] for a in replan_draft["allocations"]} == {f"{cid}-g1", f"{cid}-g2"}
+        g1_slot0 = next(
+            a
+            for a in replan_draft["allocations"]
+            if a["gateId"] == f"{cid}-g1" and a["slotStart"] == slot0
+        )
+        assert g1_slot0["isLocked"] is True
+        assert g1_slot0["openingPct"] == 30
+
+        # 3. Approve replan -> g2 MUST be excluded from readiness; g1 READY -> FINAL & PUBLISHED
+        r_re_app = client.post(
+            f"/api/v1/drafts/{replan_ver}/approve",
+            headers=coord,
+            json={
+                "expectedRevision": replan_draft["currentRevision"],
+                "candidateHash": replan_draft["candidateHash"],
+            },
+        )
+        assert r_re_app.status_code == 200
+        assert [g["gateId"] for g in r_re_app.json()["readiness"]] == [f"{cid}-g1"]
+
+        r_fin = client.post(
+            f"/api/v1/drafts/{replan_ver}/readiness",
+            headers=gk1,
+            json={"gateId": f"{cid}-g1", "state": "READY"},
+        )
+        assert r_fin.status_code == 200
+        assert r_fin.json()["finalized"] is True
+        assert r_fin.json()["published"] is True
+        assert r_fin.json()["draft"]["planStatus"] == "FINAL"
