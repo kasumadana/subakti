@@ -17,7 +17,7 @@ Tautan panduan internal: [Indeks Tim](docs/00-README.md) · [Frontend (`apps/web
 | **F01–F02 Auth dan Master**      | Sesi cookie `HttpOnly` / Bearer, RBAC (`COORDINATOR` dan `GATEKEEPER`), sesi demo satu klik, serta master data koridor berversi (`/master-data`).                                                                    | Aktif di `develop` (terhubung API nyata `BE-02`).                                             |
 | **F03 Snapshot dan Cuaca**       | Daftar koridor, _frozen snapshot_ `v0.3.0` baca-saja, adapter Open-Meteo (nilai hilang tetap `null` beralasan), dan cadangan _fixture_ sintetis.                                                                     | Aktif di `develop` (`BE-03`).                                                                 |
 | **F04–F06 Inti AI dan Optimasi** | Orkestrator LangGraph 12 node (`interrupt`/`Command(resume)`), tujuh _typed tools_, solver OR-Tools CP-SAT, validator independen, dan penjaga `narration.py`.                                                        | Inti `planning/` aktif di `develop` (PR #24 dan #25).                                         |
-| **F04–F08 API dan Publish**      | `POST /api/v1/runs`, aliran SSE `/stream` (`Last-Event-ID`), `PATCH /drafts/{id}`, `approve`/`reject`, kesiapan pintu (`READY`/`BLOCKED`), publikasi atomik, dan adapter Google AI Studio (`gemini-3.5-flash-lite`). | Menunggu tinjauan di [PR #29](https://github.com/kasumadana/subakti/pull/29) (`#9`).          |
+| **F04–F08 API dan Publish**      | `POST /api/v1/runs`, aliran SSE `/stream` (`Last-Event-ID`), `PATCH /drafts/{id}`, `approve`/`reject`, kesiapan pintu (`READY`/`BLOCKED`), publikasi atomik, dan adapter Google AI Studio (`gemini-3.5-flash-lite`). | Aktif di `develop` (PR #29, 243 tes backend lulus).                                           |
 | **F09–F11 Antarmuka**            | Halaman pengantar `/`, pemilih jaringan `/bali`, serta pusat kendali `/command-center` (MapLibre GL JS + SVG skematik, linimasa 24 jam WITA, simulator penjaga pintu).                                               | Berjalan dengan data simulasi (`services/mock.ts`); integrasi API penuh dijadwalkan di `#10`. |
 | **F12 Status Publik QR**         | Rute anonim `/status/tukad-badung-gajah-mada` dan alias `/status/tukad-badung` (`/status/[slug]`) tanpa masuk akun dan tanpa `localStorage`.                                                                         | Aktif di `develop` (terhubung langsung ke `GET /api/v1/public/corridors/{slug}`).             |
 
@@ -27,14 +27,14 @@ Tautan panduan internal: [Indeks Tim](docs/00-README.md) · [Frontend (`apps/web
 
 Versi berikut diambil langsung dari `apps/web/pnpm-lock.yaml` dan `apps/api/uv.lock`.
 
-| Lapisan                | Teknologi dan Versi                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **Frontend**           | Next.js `16.5.1`, React `19.3.1`, TypeScript `5.9.3`, CSS Modules dan CSS Variables (`styles/tokens.css`, tanpa Tailwind CSS)        |
-| **Antarmuka dan Peta** | MapLibre GL JS `5.24.2`, Lucide `1.91.0`, Fontsource `5.3.1` (Atkinson Hyperlegible Next dan Newsreader)                             |
-| **Backend dan API**    | Python `3.12` (`>=3.12,<3.14`), FastAPI `0.168.1`, Uvicorn `0.57.0`, Pydantic `2.14.4`, Pydantic Settings `2.16.4`, HTTPX `0.29.0`   |
-| **Basis Data**         | PostgreSQL `16`, SQLAlchemy `2.1.10`, Alembic `1.20.1`, Psycopg `3.3.10`                                                             |
-| **AI dan Optimasi**    | LangGraph `1.3.5`, Google OR-Tools CP-SAT `9.15.6755`, Google AI Studio REST (`gemini-3.5-flash-lite` pada PR #29, opsional via env) |
-| **Pengujian dan Lint** | Vitest `4.1.12`, Playwright `1.66.0`, ESLint `9.39.5`, Prettier `3.10.3`, Pytest `8.4.2`, Ruff `0.17.7`                              |
+| Lapisan                | Teknologi dan Versi                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Frontend**           | Next.js `16.5.1`, React `19.3.1`, TypeScript `5.9.3`, CSS Modules dan CSS Variables (`styles/tokens.css`, tanpa Tailwind CSS)      |
+| **Antarmuka dan Peta** | MapLibre GL JS `5.24.2`, Lucide `1.91.0`, Fontsource `5.3.1` (Atkinson Hyperlegible Next dan Newsreader)                           |
+| **Backend dan API**    | Python `3.12` (`>=3.12,<3.14`), FastAPI `0.168.1`, Uvicorn `0.57.0`, Pydantic `2.14.4`, Pydantic Settings `2.16.4`, HTTPX `0.29.0` |
+| **Basis Data**         | PostgreSQL `16`, SQLAlchemy `2.1.10`, Alembic `1.20.1`, Psycopg `3.3.10`                                                           |
+| **AI dan Optimasi**    | LangGraph `1.3.5`, Google OR-Tools CP-SAT `9.15.6755`, Google AI Studio REST (`gemini-3.5-flash-lite`, opsional via env)           |
+| **Pengujian dan Lint** | Vitest `4.1.12`, Playwright `1.66.0`, ESLint `9.39.5`, Prettier `3.10.3`, Pytest `8.4.2`, Ruff `0.17.7`                            |
 
 ---
 
@@ -51,19 +51,19 @@ Versi berikut diambil langsung dari `apps/web/pnpm-lock.yaml` dan `apps/api/uv.l
 
 Salin `apps/api/.env.example` menjadi `apps/api/.env`. **Jangan menyimpan berkas `.env` atau nilai rahasia ke repositori Git.**
 
-| Berkas / Layanan | Variabel                                                                                     | Keterangan dan Nilai Bawaan                                                                                 |
-| ---------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `apps/api/.env`  | `APP_ENV`                                                                                    | Lingkungan aplikasi (`development`).                                                                        |
-| `apps/api/.env`  | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                          | Konfigurasi container PostgreSQL 16 lokal (`subakti`, isi secara lokal, `subakti_dev`).                     |
-| `apps/api/.env`  | `DATABASE_URL`                                                                               | DSN PostgreSQL (`postgresql+psycopg://subakti:<POSTGRES_PASSWORD>@127.0.0.1:54329/subakti_dev`).            |
-| `apps/api/.env`  | `CORS_ALLOWED_ORIGINS`                                                                       | Origin frontend yang diizinkan (`http://localhost:3000`).                                                   |
-| `apps/api/.env`  | `AUTH_COOKIE_NAME`, `AUTH_COOKIE_SECURE`, `AUTH_COOKIE_SAMESITE`, `AUTH_SESSION_TTL_MINUTES` | Pengaturan cookie sesi `HttpOnly` (`subakti_session`, `false` di lokal, `lax`, `480`).                      |
-| `apps/api/.env`  | `DEMO_LOGIN_ENABLED`                                                                         | Mengaktifkan sesi demo satu klik (`true` untuk demo atau lokal).                                            |
-| `apps/api/.env`  | `SUBAKTI_DEMO_PASSWORD`                                                                      | Opsional: kata sandi lokal akun demo (tanpa kata sandi tertanam di repositori).                             |
-| `apps/api/.env`  | `OPEN_METEO_BASE_URL`, `OPEN_METEO_TIMEOUT_SECONDS`, `WEATHER_STALE_THRESHOLD_MINUTES`       | Konfigurasi adapter cuaca Open-Meteo (`https://api.open-meteo.com/v1/forecast`, `8.0`, `90`).               |
-| `apps/api/.env`  | `GEMINI_API_KEY`, `GEMINI_MODEL`                                                             | Opsional (PR #29): kunci Google AI Studio untuk model `gemini-3.5-flash-lite`; kosong = mode deterministik. |
-| `apps/web`       | `SUBAKTI_API_ORIGIN`                                                                         | Target proxy `/api/*` di `next.config.ts` (bawaan `http://127.0.0.1:8000`).                                 |
-| `apps/web`       | `PW_CHANNEL`, `BASE_URL`                                                                     | Opsional untuk Playwright bila memakai channel peramban atau server eksternal tertentu.                     |
+| Berkas / Layanan | Variabel                                                                                     | Keterangan dan Nilai Bawaan                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `apps/api/.env`  | `APP_ENV`                                                                                    | Lingkungan aplikasi (`development`).                                                               |
+| `apps/api/.env`  | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                                          | Konfigurasi container PostgreSQL 16 lokal (`subakti`, isi secara lokal, `subakti_dev`).            |
+| `apps/api/.env`  | `DATABASE_URL`                                                                               | DSN PostgreSQL (`postgresql+psycopg://subakti:<POSTGRES_PASSWORD>@127.0.0.1:54329/subakti_dev`).   |
+| `apps/api/.env`  | `CORS_ALLOWED_ORIGINS`                                                                       | Origin frontend yang diizinkan (`http://localhost:3000`).                                          |
+| `apps/api/.env`  | `AUTH_COOKIE_NAME`, `AUTH_COOKIE_SECURE`, `AUTH_COOKIE_SAMESITE`, `AUTH_SESSION_TTL_MINUTES` | Pengaturan cookie sesi `HttpOnly` (`subakti_session`, `false` di lokal, `lax`, `480`).             |
+| `apps/api/.env`  | `DEMO_LOGIN_ENABLED`                                                                         | Mengaktifkan sesi demo satu klik (`true` untuk demo atau lokal).                                   |
+| `apps/api/.env`  | `SUBAKTI_DEMO_PASSWORD`                                                                      | Opsional: kata sandi lokal akun demo (tanpa kata sandi tertanam di repositori).                    |
+| `apps/api/.env`  | `OPEN_METEO_BASE_URL`, `OPEN_METEO_TIMEOUT_SECONDS`, `WEATHER_STALE_THRESHOLD_MINUTES`       | Konfigurasi adapter cuaca Open-Meteo (`https://api.open-meteo.com/v1/forecast`, `8.0`, `90`).      |
+| `apps/api/.env`  | `GEMINI_API_KEY`, `GEMINI_MODEL`                                                             | Opsional: kunci Google AI Studio untuk model `gemini-3.5-flash-lite`; kosong = mode deterministik. |
+| `apps/web`       | `SUBAKTI_API_ORIGIN`                                                                         | Target proxy `/api/*` di `next.config.ts` (bawaan `http://127.0.0.1:8000`).                        |
+| `apps/web`       | `PW_CHANNEL`, `BASE_URL`                                                                     | Opsional untuk Playwright bila memakai channel peramban atau server eksternal tertentu.            |
 
 ---
 
