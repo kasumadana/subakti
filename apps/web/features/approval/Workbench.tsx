@@ -46,8 +46,53 @@ function Trace({ plan }: { plan: Plan }) {
           <li key={index}>{text}</li>
         ))}
       </ol>
-      <p className={styles.note}>Simulasi tanpa menjalankan AI atau optimasi.</p>
+      <p className={styles.note}>
+        {plan.live
+          ? "Jejak langsung dari orkestrator LangGraph melalui SSE."
+          : "Simulasi tanpa menjalankan AI atau optimasi."}
+      </p>
     </>
+  );
+}
+
+function formatMetric(
+  value: string | number | null | undefined,
+  reason: string | null | undefined,
+) {
+  if (value == null) return reason ? `Belum tersedia (${reason})` : "Belum tersedia";
+  return String(value);
+}
+
+function LiveMetrics({ plan }: { plan: Plan }) {
+  const m = plan.impactMetrics;
+  if (!m && (!plan.rationales || plan.rationales.length === 0)) return null;
+  return (
+    <details open className={styles.effects}>
+      <summary>Metrik server dan alasan AI</summary>
+      {m && (
+        <>
+          {m.zonePeaks.map((z) => (
+            <p key={z.zoneId}>
+              Puncak {z.zoneId}: {z.baselinePct}% → {z.proposedPct}%
+            </p>
+          ))}
+          <p>
+            Jain Index: {formatMetric(m.jainBaseline.value, m.jainBaseline.unavailableReason)} →{" "}
+            {formatMetric(m.jainProposed.value, m.jainProposed.unavailableReason)}
+          </p>
+          <p>
+            Eksposur klaster:{" "}
+            {formatMetric(m.exposedUnitsBaseline.value, m.exposedUnitsBaseline.unavailableReason)} →{" "}
+            {formatMetric(m.exposedUnitsProposed.value, m.exposedUnitsProposed.unavailableReason)}
+          </p>
+        </>
+      )}
+      {plan.rationales?.map((r) => (
+        <p key={r.gateId}>
+          <strong>{r.gateId}:</strong> {r.text}
+        </p>
+      ))}
+    </details>
   );
 }
 
@@ -170,8 +215,9 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
       </div>
       <p role="status" className={plan.issue ? styles.issue : styles.success}>
         {plan.issue ? <CircleAlert size={18} /> : <CircleCheck size={18} />}
-        {plan.issue ?? "Lolos pemeriksaan simulasi"}
+        {plan.issue ?? (plan.live ? "Lolos pemeriksaan server" : "Lolos pemeriksaan simulasi")}
       </p>
+      {plan.live && <LiveMetrics plan={plan} />}
     </>
   );
 }
@@ -228,11 +274,11 @@ export function Workbench(props: Props) {
   const reviewing = phase === "running" || phase === "replanning";
   const count = network.gates.filter((gate) => gate.id !== plan.blocked).length;
   const headings = {
-    running: "Jejak simulasi agen AI",
+    running: plan.live ? "Jejak agen AI (SSE nyata)" : "Jejak simulasi agen AI",
     replanning: "Rencana perlu diubah",
     draft: "Tinjau draf",
     pending: "Kesiapan lapangan",
-    final: "Jadwal final simulasi",
+    final: plan.live ? "Jadwal final" : "Jadwal final simulasi",
   };
 
   useEffect(() => {
@@ -348,7 +394,9 @@ export function Workbench(props: Props) {
               <button onClick={() => open({ type: "schedule" })}>
                 <NotebookText size={16} /> Jadwal 24 jam
               </button>
-              <button onClick={() => open({ type: "trace" })}>Jejak simulasi</button>
+              <button onClick={() => open({ type: "trace" })}>
+                {plan.live ? "Jejak agen AI" : "Jejak simulasi"}
+              </button>
             </div>
           </>
         )}
@@ -420,7 +468,7 @@ export function Workbench(props: Props) {
                           network.gates.find((g) => g.id === overlay.gateId)?.name
                         : "",
                     schedule: "Jadwal 24 jam",
-                    trace: "Jejak simulasi",
+                    trace: plan.live ? "Jejak agen AI" : "Jejak simulasi",
                   }[overlay.type]
                 }
               </h2>

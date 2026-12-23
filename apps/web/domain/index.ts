@@ -36,6 +36,41 @@ export interface Network {
   clusters: { name: string; units: number; segmentId: string }[];
 }
 
+export interface MetricValue {
+  value: string | number | null;
+  unavailableReason: string | null;
+}
+
+export interface ZonePeakMetric {
+  zoneId: string;
+  baselinePct: string | number;
+  proposedPct: string | number;
+  deltaPoints: string | number;
+}
+
+export interface PlanImpactMetrics {
+  status: string;
+  reason: string | null;
+  zonePeaks: ZonePeakMetric[];
+  jainBaseline: MetricValue;
+  jainProposed: MetricValue;
+  exposedUnitsBaseline: MetricValue;
+  exposedUnitsProposed: MetricValue;
+}
+
+export interface PlanRationale {
+  gateId: string;
+  text: string;
+}
+
+export interface PlanViolation {
+  code: string;
+  gateId?: string | null;
+  zoneId?: string | null;
+  parcelId?: string | null;
+  slotStart?: string | null;
+}
+
 export interface Plan {
   version: number;
   revision: number;
@@ -46,6 +81,15 @@ export interface Plan {
   locked: string[];
   trace: string[];
   issue: string | null;
+  live?: boolean;
+  versionId?: string;
+  runId?: string | null;
+  candidateHash?: string;
+  solverStatus?: string;
+  validationStatus?: string;
+  impactMetrics?: PlanImpactMetrics | null;
+  rationales?: PlanRationale[];
+  violations?: PlanViolation[];
 }
 
 export type PlanAction =

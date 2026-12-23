@@ -232,3 +232,309 @@ test("a guard confirms only T-04 and the coordinator resumes the same plan on mo
   await page.getByRole("link", { name: /Lanjutkan rencana/ }).click();
   await expect(page.getByText("1 dari 4 temuku siap")).toBeVisible();
 });
+
+test("live mode connects demo login, SSE trace, metrics, 409 conflict, approve, and readiness", async ({
+  page,
+}) => {
+  const slotStart = (hour: number) =>
+    `2026-12-${hour === 24 ? "16" : "15"}T${String(hour % 24).padStart(2, "0")}:00:00+08:00`;
+  const series = Array.from({ length: 24 }, (_, hour) => ({
+    slotStart: slotStart(hour),
+    slotEnd: slotStart(hour + 1),
+    isPastObservation: hour < 14,
+    upstreamPrecipitation: { value: hour === 16 ? 35 : 5, unit: "mm" },
+    downstreamPrecipitation: { value: hour === 16 ? 14 : 2, unit: "mm" },
+    missingReason: null,
+  }));
+  let draftRev = 1;
+  let draftStatus = "DRAFT";
+  const readiness: Record<string, unknown>[] = [];
+  const makeDraft = () => ({
+    versionId: "ver_live_1",
+    corridorId: "cor-tukad-badung",
+    runId: "run_live_1",
+    versionNumber: 1,
+    currentRevision: draftRev,
+    mode: "DEMO",
+    planStatus: draftStatus,
+    validationStatus: "VALID",
+    solverStatus: "OPTIMAL",
+    inputSnapshotHash: "sha256:in",
+    candidateHash: `sha256:rev${draftRev}`,
+    validatorVersion: "validator-0.1.0",
+    allocations: series.map((s) => ({
+      kind: "PROPOSED",
+      gateId: "T-04",
+      slotStart: s.slotStart,
+      openingPct: s.slotStart === slotStart(16) ? 20 : 60,
+      isLocked: false,
+      lockedBy: null,
+    })),
+    baselineAllocations: [],
+    violations: [],
+    impactMetrics: {
+      status: "AVAILABLE",
+      reason: null,
+      zonePeaks: [{ zoneId: "hilir", baselinePct: "132", proposedPct: "92", deltaPoints: "-40" }],
+      jainBaseline: { value: "0.75", unavailableReason: null },
+      jainProposed: { value: "0.95", unavailableReason: null },
+      exposedUnitsBaseline: { value: null, unavailableReason: "OVERLAP_UNKNOWN" },
+      exposedUnitsProposed: { value: null, unavailableReason: "OVERLAP_UNKNOWN" },
+    },
+    rationales: [{ gateId: "T-04", text: "Menjaga kapasitas saluran hilir tetap aman." }],
+    readiness,
+    approvedRevision: draftStatus === "DRAFT" ? null : draftRev,
+    approvedCandidateHash: draftStatus === "DRAFT" ? null : `sha256:rev${draftRev}`,
+    approvedBy: null,
+    approvedAt: null,
+    finalizedAt: null,
+    supersededByVersionId: null,
+    createdAt: slotStart(14),
+  });
+
+  await page.route("**/api/v1/auth/demo", async (route) => {
+    await route.fulfill({
+      json: {
+        sessionId: "ses_1",
+        mode: "DEMO",
+        isolationSessionId: "iso_1",
+        expiresAt: "2026-12-23T20:00:00+08:00",
+        accessToken: "tok",
+        tokenType: "Bearer",
+        logoutEndpoint: "/api/v1/auth/logout",
+        user: {
+          userId: "usr_c1",
+          username: "coord-demo-1",
+          displayName: "Koordinator Demo 1",
+          role: "COORDINATOR",
+          allowedCorridorIds: ["cor-tukad-badung"],
+          assignedGateId: null,
+          isDemo: true,
+        },
+      },
+    });
+  });
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await route.fulfill({
+      json: {
+        sessionId: "ses_1",
+        mode: "DEMO",
+        isolationSessionId: "iso_1",
+        expiresAt: "2026-12-23T20:00:00+08:00",
+        logoutEndpoint: "/api/v1/auth/logout",
+        user: {
+          userId: "usr_c1",
+          username: "coord-demo-1",
+          displayName: "Koordinator Demo 1",
+          role: "COORDINATOR",
+          allowedCorridorIds: ["cor-tukad-badung"],
+          assignedGateId: null,
+          isDemo: true,
+        },
+      },
+    });
+  });
+  await page.route("**/api/v1/corridors", async (route) => {
+    await route.fulfill({
+      json: {
+        mode: "DEMO",
+        items: [
+          {
+            corridorId: "cor-tukad-badung",
+            name: "Tukad Badung — Gajah Mada",
+            publicSlug: "tukad-badung-gajah-mada",
+            timezone: "Asia/Makassar",
+            alertStatus: "WATCH",
+            alertSource: "SYNTHETIC_DEMO",
+            masterVersion: 1,
+            origin: "SYNTHETIC_DEMO",
+            zoneCount: 1,
+            gateCount: 1,
+            parcelCount: 0,
+            clusterCount: 0,
+            hasPublishedSchedule: false,
+            updatedAt: slotStart(14),
+          },
+        ],
+      },
+    });
+  });
+  await page.route("**/api/v1/corridors/cor-tukad-badung/snapshot", async (route) => {
+    await route.fulfill({
+      json: {
+        schemaVersion: "0.3.0",
+        snapshotId: "snap_live",
+        inputSnapshotHash: "sha256:in",
+        corridor: {
+          corridorId: "cor-tukad-badung",
+          name: "Tukad Badung — Gajah Mada",
+          publicSlug: "tukad-badung-gajah-mada",
+          timezone: "Asia/Makassar",
+          mode: "DEMO",
+          origin: "SYNTHETIC_DEMO",
+          masterVersion: 1,
+          alertStatus: "WATCH",
+          alertSource: "SYNTHETIC_DEMO",
+        },
+        capturedAt: slotStart(14),
+        horizon: {
+          kind: "CALENDAR_DAY",
+          start: slotStart(0),
+          end: slotStart(24),
+          intervalMinutes: 60,
+          slotCount: 24,
+          frozenThrough: slotStart(14),
+        },
+        baselinePolicy: {
+          kind: "HOLD_INITIAL_OPENING",
+          version: "v1",
+          source: "CAPTURED_ACTUAL_OPENINGS",
+          initialOpenings: { "T-04": 60 },
+        },
+        locks: [],
+        weather: {
+          weatherSnapshotId: "wx_1",
+          source: "SYNTHETIC_FIXTURE",
+          sourceVariable: "precipitation",
+          fetchedAt: slotStart(14),
+          freshness: "FRESH",
+          staleThresholdMinutes: 90,
+          completeness: "COMPLETE",
+          fallbackReason: null,
+          locations: [],
+          series,
+        },
+        topology: {
+          geometryMode: "SCHEMATIC_ONLY",
+          unitBasis: "SYNTHETIC_MODEL",
+          decisionStepPct: 10,
+          sourceSupply: null,
+          runoffCoefficient: { value: null, unit: "sm/mm", missingReason: "PENDING" },
+          zones: [
+            {
+              zoneId: "hilir",
+              name: "Gajah Mada",
+              zoneType: "DOWNSTREAM_DRAINAGE",
+              safeCapacity: { value: 10, unit: "sm" },
+              baseFlow: null,
+              retention: null,
+              missingReason: null,
+              geometry: null,
+              geometrySource: "NONE",
+            },
+          ],
+          gates: [
+            {
+              gateId: "T-04",
+              name: "Gajah Mada",
+              fromZoneId: "hilir",
+              toZoneId: "hilir",
+              maxDischarge: null,
+              actualOpeningPct: 60,
+              observedAt: slotStart(13),
+              condition: "OPERATIONAL",
+              missingReason: null,
+            },
+          ],
+          parcels: [],
+          clusters: [],
+        },
+        dataIssues: [],
+      },
+    });
+  });
+  await page.route("**/api/v1/drafts?corridorId=cor-tukad-badung", async (route) => {
+    await route.fulfill({ json: [] });
+  });
+  await page.route("**/api/v1/runs", async (route) => {
+    await route.fulfill({
+      status: 202,
+      json: {
+        runId: "run_live_1",
+        corridorId: "cor-tukad-badung",
+        mode: "DEMO",
+        status: "RUNNING",
+        streamUrl: "/api/v1/runs/run_live_1/stream",
+        createdAt: slotStart(14),
+        deduplicated: false,
+      },
+    });
+  });
+  await page.route("**/api/v1/runs/run_live_1/stream", async (route) => {
+    const body = [
+      `id: 1\nevent: run_started\ndata: ${JSON.stringify({ seq: 1, eventType: "run_started", kind: "DECISION", name: "run_started", status: "OK", summary: "Proses agen dimulai.", durationMs: 0, createdAt: slotStart(14), data: {} })}\n\n`,
+      `id: 2\nevent: draft_created\ndata: ${JSON.stringify({ seq: 2, eventType: "draft_created", kind: "TOOL", name: "draft_created", status: "OK", summary: "Draf ver_live_1 revisi 1 tersimpan.", durationMs: 0, createdAt: slotStart(14), data: { versionId: "ver_live_1", revision: 1 } })}\n\n`,
+      `id: 3\nevent: run_finished\ndata: ${JSON.stringify({ seq: 3, eventType: "run_finished", kind: "DECISION", name: "run_finished", status: "OK", summary: "Menunggu persetujuan manusia.", durationMs: 0, createdAt: slotStart(14), data: {} })}\n\n`,
+    ].join("");
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body,
+    });
+  });
+  await page.route("**/api/v1/drafts/ver_live_1", async (route) => {
+    if (route.request().method() === "PATCH") {
+      draftRev = 2;
+      await route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: "REVISION_CONFLICT",
+            message: "Rencana berubah.",
+            correlationId: "req_1",
+            currentRevision: 2,
+            violations: [],
+            retryable: false,
+          },
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: makeDraft() });
+  });
+  await page.route("**/api/v1/drafts/ver_live_1/approve", async (route) => {
+    draftStatus = "APPROVED_PENDING_READINESS";
+    readiness.push({
+      id: "rd_1",
+      gateId: "T-04",
+      state: "PENDING",
+      reportedBy: null,
+      issueType: null,
+      note: null,
+      reportedAt: slotStart(14),
+      isEffective: true,
+    });
+    await route.fulfill({ json: makeDraft() });
+  });
+  await page.route("**/api/v1/drafts/ver_live_1/readiness", async (route) => {
+    draftStatus = "FINAL";
+    readiness[0] = { ...readiness[0], state: "READY" };
+    await route.fulfill({
+      json: { draft: makeDraft(), finalized: true, published: true, replanRunId: null },
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Masuk Mode Demo" }).click();
+  await expect(page).toHaveURL(/\/command-center\?mode=live/);
+  await page.getByRole("button", { name: "Susun rencana AI" }).click();
+  await expect(page.getByText("Jain Index: 0.75 → 0.95")).toBeVisible();
+  await expect(page.getByText("Menjaga kapasitas saluran hilir tetap aman.")).toBeVisible();
+  await page.getByRole("combobox", { name: /Usulan bukaan T-04 pukul 16\.00/ }).selectOption("30");
+  await expect(page.getByText(/revisi 2/i).first()).toBeVisible();
+  await confirm(page, "Setujui rencana");
+  await page.getByRole("button", { name: "Buka tugas T-04" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Konfirmasi siap T-04" }).click();
+  await expect(page.getByRole("heading", { name: "Jadwal final" })).toBeVisible();
+});
+
+test("live mode shows honest error when API is unreachable without mock fallback", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await route.abort("failed");
+  });
+  await page.goto("/command-center?mode=live");
+  await expect(page.getByRole("heading", { name: /Layanan API belum siap/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Susun rencana AI" })).toHaveCount(0);
+});
