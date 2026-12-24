@@ -89,7 +89,7 @@ DEMO_USERS = [
 ]
 
 BASELINE_PUBLIC_PROJECTION = {
-    "schemaVersion": "0.3.0-draft",
+    "schemaVersion": "0.3.0",
     "corridor": {
         "name": "Tukad Badung — Gajah Mada",
         "publicSlug": PUBLIC_SLUG,

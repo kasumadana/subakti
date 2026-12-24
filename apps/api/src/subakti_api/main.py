@@ -19,6 +19,7 @@ from subakti_api.routers.drafts import router as drafts_router
 from subakti_api.routers.master import router as master_router
 from subakti_api.routers.public import router as public_router
 from subakti_api.routers.runs import router as runs_router
+from subakti_api.routers.sandbox import router as sandbox_router
 
 app = FastAPI(
     title="Subakti API",
@@ -59,6 +60,7 @@ app.include_router(drafts_router)
 app.include_router(master_router)
 app.include_router(public_router)
 app.include_router(runs_router)
+app.include_router(sandbox_router)
 
 
 @app.get("/healthz", tags=["system"])

@@ -57,3 +57,29 @@ Aturan halaman 8 dan 21 guidebook membekukan kode, arsitektur dan fitur inti set
 Panitia menyebut pemeliharaan seperti memulai ulang layanan, menerapkan ulang commit yang sama, memperpanjang hosting, mengisi kuota atau kunci layanan, mereset atau menambah akun demo berdata dummy, serta merekam video cadangan dari versi beku. Bila tindakan di luar ketentuan itu diperlukan, koordinasikan dengan ketua dan minta klarifikasi resmi. Jangan melakukan perubahan kode diam-diam.
 
 Tunjuk pemeriksa harian dan pengganti untuk akses demo, kuota, sertifikat, URL video dan QR sampai setidaknya 19 Januari 2027 pukul 23.59 WIB. Catat waktu, hasil dan tindak lanjut pada catatan operasional privat, tanpa mengubah karya yang dibekukan. Saat final, gunakan prosedur pemulihan dua menit dan video cadangan sesuai [ketentuan lomba](COMPETITION.md).
+
+## 6. Checklist deployment produksi (T-12)
+
+Konfigurasi target untuk **Railway / Render** (`apps/api` + PostgreSQL 16 terkelola) dan **Vercel** (`apps/web` dengan same-origin rewrite `/api/:path*`).
+
+### Variabel lingkungan (tanpa nilai rahasia)
+
+- **Backend (`apps/api`):** `APP_ENV=production`, `DATABASE_URL`, `CORS_ALLOWED_ORIGINS` (origin HTTPS frontend), `AUTH_COOKIE_NAME=subakti_session`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAMESITE=lax`, `AUTH_SESSION_TTL_MINUTES=480`, `DEMO_LOGIN_ENABLED=true`, `OPEN_METEO_BASE_URL`, `OPEN_METEO_TIMEOUT_SECONDS=8.0`, `WEATHER_STALE_THRESHOLD_MINUTES=90`, `GEMINI_API_KEY` (opsional; tanpa kunci memakai fallback deterministik), `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_BASE_URL`, `GEMINI_TIMEOUT_SECONDS=10.0`.
+- **Frontend (`apps/web`):** `SUBAKTI_API_ORIGIN` (origin HTTPS backend tanpa path, dipakai `next.config.ts` untuk `rewrites`).
+
+### Urutan rilis
+
+1. Buat PostgreSQL 16 terkelola dan aktifkan `DATABASE_URL` di layanan backend.
+2. Jalankan migrasi dan seed demo idempotent:
+   ```sh
+   cd apps/api
+   alembic upgrade head
+   python -m migrations.seeds.demo_hujan_hulu
+   ```
+3. Build dan jalankan `apps/api/Dockerfile` (verifikasi `/healthz` mengembalikan `{"status":"ok"}`).
+4. Deploy `apps/web` di Vercel dengan `SUBAKTI_API_ORIGIN` mengarah ke URL HTTPS backend.
+5. Verifikasi dari jendela *incognito* tanpa login:
+   - `/` memuat normal dan tombol **Masuk Mode Demo** membuka `/command-center?mode=live`.
+   - Tidak ada galat CORS, `401` tak terduga, atau buffering/timeout SSE (`X-Accel-Buffering: no`, `Cache-Control: private, no-cache, no-transform`).
+   - Rute QR publik `/status/tukad-badung-gajah-mada` langsung menampilkan proyeksi `PUBLISHED` (atau `UNPUBLISHED` jujur bila belum ada final operasional).
+   - Uji `POST /api/v1/sandbox/sessions` → jalankan skenario → `POST /api/v1/sandbox/sessions/current/reset` tanpa memengaruhi publikasi operasional maupun `audit_events`.
