@@ -43,17 +43,16 @@ describe("BE-02 auth and master services", () => {
     );
   });
 
-  it("returns null on 401 UNAUTHENTICATED from fetchSession", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json(
-          { error: { code: "UNAUTHENTICATED", message: "Belum masuk." } },
-          { status: 401 },
+  it("returns null on 401 UNAUTHENTICATED, SESSION_EXPIRED, or SESSION_REVOKED from fetchSession", async () => {
+    for (const code of ["UNAUTHENTICATED", "SESSION_EXPIRED", "SESSION_REVOKED"]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json({ error: { code, message: "Sesi tidak aktif." } }, { status: 401 }),
         ),
-      ),
-    );
-    await expect(fetchSession()).resolves.toBeNull();
+      );
+      await expect(fetchSession()).resolves.toBeNull();
+    }
   });
 
   it("throws API_UNAVAILABLE on non-JSON HTML responses or network failures", async () => {

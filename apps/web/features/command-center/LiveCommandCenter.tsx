@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Wordmark } from "@/components/Wordmark";
 import { formatDate, formatTime, type Network, type Plan, type PlanAction } from "@/domain";
-import { fetchSession, loginDemo, type SessionInfoResponse } from "@/services/auth";
+import { fetchSession, loginDemo, logoutSession, type SessionInfoResponse } from "@/services/auth";
 import {
   fetchCorridors,
   fetchCorridorSnapshot,
@@ -26,6 +26,7 @@ import {
   approveDraft,
   fetchDraftDetail,
   fetchDrafts,
+  fetchRunDetail,
   openRunStream,
   patchDraft,
   rejectDraft,
@@ -68,6 +69,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
   const [city, setCity] = useState(false);
   const [panel, setPanel] = useState<"detail" | "plan">("detail");
   const [playing, setPlaying] = useState(false);
+  const [proposed, setProposed] = useState(true);
 
   const streamCloseRef = useRef<(() => void) | null>(null);
 
@@ -236,10 +238,40 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
     }
   }
 
+  async function handleLogout() {
+    stopStream();
+    try {
+      await logoutSession();
+    } catch {
+      // Clear local session state even if cookie is already expired or revoked.
+    } finally {
+      setSession(null);
+      setCorridors([]);
+      setCorridorId("");
+      setNetwork(null);
+      setPlan(null);
+      setTrace([]);
+      setNotice(null);
+      setError(null);
+      setPanel("detail");
+      setBoot("unauth");
+    }
+  }
+
   function followRunStream(runId: string, baseNetwork: Network) {
     stopStream();
     let createdVersionId: string | null = null;
     const lines: string[] = [];
+    const NON_DRAFT_OUTCOMES = new Set([
+      "INFEASIBLE",
+      "NEEDS_CLARIFICATION",
+      "REFUSED",
+      "WEATHER_UNAVAILABLE",
+      "WEATHER_STALE",
+      "INSUFFICIENT_DATA",
+      "BUDGET_EXCEEDED",
+      "MODEL_EXECUTION_FAILED",
+    ]);
     setTrace([]);
     setPlan({
       version: 1,
@@ -271,26 +303,52 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
       onTerminal(event) {
         setBusy(false);
         streamCloseRef.current = null;
-        if (event.eventType === "run_failed") {
-          setError(event.summary ?? "Eksekusi agen gagal di server.");
-          return;
-        }
         if (createdVersionId) {
           fetchDraftDetail(createdVersionId)
             .then((draft) => {
               setPlan(draftToPlan(draft, baseNetwork.baseline, [...lines]));
+              setProposed(true);
               setPanel("plan");
             })
             .catch((err) => {
+              setPlan(null);
               setError(err instanceof ApiError ? err.message : "Gagal memuat draf hasil agen.");
             });
-        } else {
-          fetchDrafts(corridorId)
-            .then((drafts) => {
-              if (drafts[0]) setPlan(draftToPlan(drafts[0], baseNetwork.baseline, [...lines]));
-            })
-            .catch(() => {});
+          return;
         }
+        const outcome = typeof event.data?.outcome === "string" ? event.data.outcome : null;
+        const reason = typeof event.data?.reason === "string" ? event.data.reason : null;
+        if (event.eventType === "run_failed" || (outcome && NON_DRAFT_OUTCOMES.has(outcome))) {
+          setPlan(null);
+          setPanel("detail");
+          const detail = reason ? ` (${reason})` : "";
+          setError(
+            outcome === "INFEASIBLE"
+              ? `Agen tidak dapat menyusun jadwal yang layak${detail}. Tidak ada draf tidak aman yang diterbitkan.`
+              : `Proses agen berhenti dengan status ${outcome ?? "FAILED"}${detail}. ${event.summary ?? "Tidak ada draf baru yang dibuat."}`,
+          );
+          return;
+        }
+        fetchRunDetail(runId)
+          .then(async (detail) => {
+            if (detail.draftVersionId) {
+              const draft = await fetchDraftDetail(detail.draftVersionId);
+              setPlan(draftToPlan(draft, baseNetwork.baseline, [...lines]));
+              setProposed(true);
+              setPanel("plan");
+            } else {
+              setPlan(null);
+              setPanel("detail");
+              setError(
+                detail.reason ?? event.summary ?? "Proses selesai tanpa menghasilkan draf baru.",
+              );
+            }
+          })
+          .catch(() => {
+            setPlan(null);
+            setPanel("detail");
+            setError(event.summary ?? "Proses selesai tanpa draf yang dapat dimuat.");
+          });
       },
       onError() {
         setBusy(false);
@@ -398,11 +456,17 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         }
         setPlan(draftToPlan(res.draft, network.baseline, trace));
         if (res.finalized) {
-          setNotice(
-            res.published
-              ? "Seluruh pintu siap. Jadwal FINAL telah dipublikasikan secara atomik."
-              : "Seluruh pintu siap. Jadwal FINAL tersimpan (mode SANDBOX tidak memublikasikan).",
-          );
+          if (session?.mode === "DEMO") {
+            setNotice(
+              "Seluruh pintu siap. Jadwal FINAL tersimpan terisolasi pada sesi demo ini (rute QR publik menjaga jadwal operasional atau baseline demo).",
+            );
+          } else if (res.published) {
+            setNotice("Seluruh pintu siap. Jadwal FINAL telah dipublikasikan secara atomik.");
+          } else {
+            setNotice(
+              "Seluruh pintu siap. Jadwal FINAL tersimpan (mode SANDBOX tidak memublikasikan).",
+            );
+          }
         }
       }
     } catch (err) {
@@ -417,6 +481,33 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
       setBusy(false);
     }
   }
+
+  const comparing = Boolean(
+    plan && plan.proposed.length > 0 && plan.status !== "replanning" && plan.status !== "running",
+  );
+  const slots = useMemo(
+    () => (comparing && proposed && plan ? plan.proposed : (network?.baseline ?? [])),
+    [comparing, proposed, plan, network],
+  );
+  const idx = Math.max(
+    0,
+    slots.findIndex((item) => item.timestamp === timestamp),
+  );
+
+  useEffect(() => {
+    if (!playing || slots.length === 0) return;
+    const pause = () => setPlaying(false);
+    const timer = window.setTimeout(() => {
+      const next = slots[idx + 1];
+      if (next) setTimestamp(next.timestamp);
+      if (idx >= slots.length - 2) pause();
+    }, 1000);
+    document.addEventListener("visibilitychange", pause);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", pause);
+    };
+  }, [idx, playing, slots]);
 
   if (boot === "loading") {
     return (
@@ -458,12 +549,13 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
     );
   }
 
-  const slots = plan?.proposed.length ? plan.proposed : network.baseline;
-  const idx = Math.max(
-    0,
-    slots.findIndex((item) => item.timestamp === timestamp),
-  );
   const slot = slots[idx] ?? network.baseline[0];
+  const planName =
+    plan?.status === "final"
+      ? "Jadwal final"
+      : plan?.status === "pending"
+        ? "Disetujui"
+        : "Usulan AI";
   const gate = network.gates.find((g) => g.id === selected);
   const segment = network.segments.find((z) => z.id === (gate?.segmentId ?? selected)) ??
     network.segments[0] ?? {
@@ -514,6 +606,9 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         >
           Status publik <ArrowUpRight size={16} />
         </a>
+        <button type="button" className={s.public} onClick={() => void handleLogout()}>
+          Keluar
+        </button>
       </header>
       <div className={s.context}>
         <h1>{gate ? `${gate.id} · ${gate.name}` : segment.name}</h1>
@@ -602,6 +697,16 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
           />
         </aside>
         <div className={s.atlas}>
+          {comparing && (
+            <div className={s.comparison}>
+              <button type="button" aria-pressed={!proposed} onClick={() => setProposed(false)}>
+                Jadwal awal
+              </button>
+              <button type="button" aria-pressed={proposed} onClick={() => setProposed(true)}>
+                {planName}
+              </button>
+            </div>
+          )}
           <MapView
             onFallback={() => setCity(false)}
             network={network}
@@ -616,6 +721,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
           />
           {slots.length > 0 && (
             <Timeline
+              baseline={comparing && proposed ? network.baseline : undefined}
               slots={slots}
               selected={idx}
               segment={segment}
@@ -624,7 +730,10 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
                 setPlaying(false);
                 setTimestamp(slots[i].timestamp);
               }}
-              onPlay={() => setPlaying(!playing)}
+              onPlay={() => {
+                if (idx >= slots.length - 1) setTimestamp(slots[0].timestamp);
+                setPlaying(!playing);
+              }}
             />
           )}
         </div>

@@ -139,7 +139,9 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
       )}
       {slot.loads.hilir == null && (
         <p className={styles.note}>
-          Dampak pada saluran dan sawah belum dihitung ulang untuk perubahan ini.
+          {plan.live && plan.impactMetrics
+            ? "Beban per jam belum tersedia dari server; lihat puncak zona dan Jain Index di bawah."
+            : "Dampak pada saluran dan sawah belum dihitung ulang untuk perubahan ini."}
         </p>
       )}
       {changes.length > 0 && (
@@ -328,7 +330,7 @@ export function Workbench(props: Props) {
                 menyetujui jadwal pengganti.
               </p>
             )}
-            {phase === "running" && (
+            {phase === "running" && !plan.live && (
               <p className={styles.request}>“Kurangi beban di hilir dan jaga pasokan air sawah.”</p>
             )}
             {phase === "running" && (
@@ -377,8 +379,9 @@ export function Workbench(props: Props) {
                   <CircleCheck size={18} /> {count} temuku siap
                 </p>
                 <p>
-                  Koordinator menyetujui jadwal dan seluruh temuku yang diwajibkan telah
-                  dikonfirmasi dalam simulasi.
+                  {plan.live
+                    ? "Koordinator menyetujui jadwal dan seluruh temuku yang diwajibkan telah mengonfirmasi kesiapan."
+                    : "Koordinator menyetujui jadwal dan seluruh temuku yang diwajibkan telah dikonfirmasi dalam simulasi."}
                 </p>
                 <p className={styles.note}>
                   Status final tidak menunjukkan pergerakan pintu air di lapangan.
@@ -404,8 +407,18 @@ export function Workbench(props: Props) {
       {phase !== "pending" && (
         <div className={styles.actions}>
           {reviewing && (
-            <button className={styles.primary} onClick={() => onAction({ type: "review" })}>
-              Tinjau draf <ArrowRight size={17} />
+            <button
+              className={styles.primary}
+              disabled={Boolean(plan.live && phase === "running")}
+              onClick={() => onAction({ type: "review" })}
+            >
+              {plan.live && phase === "running" ? (
+                "Menunggu agen selesai…"
+              ) : (
+                <>
+                  Tinjau draf <ArrowRight size={17} />
+                </>
+              )}
             </button>
           )}
           {phase === "draft" && (
@@ -437,7 +450,11 @@ export function Workbench(props: Props) {
               )}
               <button
                 className={styles.restart}
-                title="Hapus pratinjau publik simulasi ini dan kembali ke jadwal dasar"
+                title={
+                  plan.live
+                    ? "Bersihkan tampilan rencana saat ini dan kembali ke kondisi jaringan"
+                    : "Hapus pratinjau publik simulasi ini dan kembali ke jadwal dasar"
+                }
                 onClick={() => onAction({ type: "reset" })}
               >
                 <RotateCcw size={16} /> Mulai ulang
@@ -497,8 +514,8 @@ export function Workbench(props: Props) {
                 <table>
                   <caption>
                     Bukaan{" "}
-                    {phase === "final" ? "final" : phase === "pending" ? "disetujui" : "usulan"} ·
-                    simulasi
+                    {phase === "final" ? "final" : phase === "pending" ? "disetujui" : "usulan"} ·{" "}
+                    {plan.live ? "data server" : "simulasi"}
                   </caption>
                   <thead>
                     <tr>
@@ -538,7 +555,10 @@ export function Workbench(props: Props) {
                       Setelah disetujui, setiap penjaga perlu mengonfirmasi kesiapan sebelum jadwal
                       menjadi final.
                     </p>
-                    <p>Jadwal 24 jam untuk {count} temuku telah lolos pemeriksaan simulasi.</p>
+                    <p>
+                      Jadwal 24 jam untuk {count} temuku telah lolos{" "}
+                      {plan.live ? "pemeriksaan validator server" : "pemeriksaan simulasi"}.
+                    </p>
                     <p>Persetujuan tidak menggerakkan pintu air.</p>
                   </>
                 )}
