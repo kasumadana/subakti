@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -18,6 +19,16 @@ from subakti_api.schemas.auth import SessionMode
 DEFAULT_IDEMPOTENCY_TTL_HOURS = 24
 
 
+@dataclass(frozen=True, slots=True)
+class IdempotencyScope:
+    corridor_id: str
+    mode: SessionMode
+    isolation_session_id: str
+    actor_id: str
+    action: str
+    idempotency_key: str
+
+
 def compute_request_hash(payload: dict[str, Any]) -> str:
     """Compute a stable SHA-256 hash over canonical JSON request parameters."""
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -26,41 +37,44 @@ def compute_request_hash(payload: dict[str, Any]) -> str:
 
 def lookup_idempotency_record(
     db: Session,
-    *,
-    corridor_id: str,
-    mode: SessionMode,
-    isolation_session_id: str,
-    action: str,
-    idempotency_key: str,
+    scope: IdempotencyScope,
     request_hash: str,
 ) -> dict[str, Any] | None:
-    """Return stored response body if key matches request hash, else raise 409 on mismatch."""
+    """Return stored response body if key is unexpired and hash matches.
+
+    Deletes expired records in place so they are never replayed. Raises `409` on hash mismatch.
+    """
     row = (
         db.execute(
             text(
                 """
-                SELECT request_hash, response_body_json, expires_at
+                SELECT id, request_hash, response_body_json, expires_at
                 FROM idempotency_keys
                 WHERE corridor_id = :corridor_id
                   AND mode = :mode
                   AND isolation_session_id = :isolation_session_id
+                  AND actor_id = :actor_id
                   AND action = :action
                   AND idempotency_key = :idempotency_key
                 LIMIT 1
                 """
             ),
             {
-                "corridor_id": corridor_id,
-                "mode": mode.value,
-                "isolation_session_id": isolation_session_id,
-                "action": action,
-                "idempotency_key": idempotency_key,
+                "corridor_id": scope.corridor_id,
+                "mode": scope.mode.value,
+                "isolation_session_id": scope.isolation_session_id,
+                "actor_id": scope.actor_id,
+                "action": scope.action,
+                "idempotency_key": scope.idempotency_key,
             },
         )
         .mappings()
         .first()
     )
     if row is None:
+        return None
+    if row["expires_at"] <= datetime.now(UTC):
+        db.execute(text("DELETE FROM idempotency_keys WHERE id = :id"), {"id": row["id"]})
         return None
     if row["request_hash"] != request_hash:
         raise ApiError(
@@ -74,21 +88,39 @@ def lookup_idempotency_record(
 
 def store_idempotency_record(
     db: Session,
+    scope: IdempotencyScope,
     *,
-    corridor_id: str,
-    mode: SessionMode,
-    isolation_session_id: str,
-    actor_id: str,
-    action: str,
-    idempotency_key: str,
     request_hash: str,
     response_status: int,
     response_body: dict[str, Any],
     ttl_hours: int = DEFAULT_IDEMPOTENCY_TTL_HOURS,
 ) -> dict[str, Any] | None:
-    """Insert an idempotency record inside a savepoint; returns existing body on race replay."""
+    """Insert an idempotency record inside a savepoint; evicts expired row and handles races."""
     now = datetime.now(UTC)
     expires_at = now + timedelta(hours=ttl_hours)
+    db.execute(
+        text(
+            """
+            DELETE FROM idempotency_keys
+            WHERE corridor_id = :corridor_id
+              AND mode = :mode
+              AND isolation_session_id = :isolation_session_id
+              AND actor_id = :actor_id
+              AND action = :action
+              AND idempotency_key = :idempotency_key
+              AND expires_at <= :now
+            """
+        ),
+        {
+            "corridor_id": scope.corridor_id,
+            "mode": scope.mode.value,
+            "isolation_session_id": scope.isolation_session_id,
+            "actor_id": scope.actor_id,
+            "action": scope.action,
+            "idempotency_key": scope.idempotency_key,
+            "now": now,
+        },
+    )
     try:
         with db.begin_nested():
             db.execute(
@@ -109,12 +141,12 @@ def store_idempotency_record(
                 ),
                 {
                     "id": f"idem_{uuid4().hex[:16]}",
-                    "corridor_id": corridor_id,
-                    "mode": mode.value,
-                    "isolation_session_id": isolation_session_id,
-                    "actor_id": actor_id,
-                    "action": action,
-                    "idempotency_key": idempotency_key,
+                    "corridor_id": scope.corridor_id,
+                    "mode": scope.mode.value,
+                    "isolation_session_id": scope.isolation_session_id,
+                    "actor_id": scope.actor_id,
+                    "action": scope.action,
+                    "idempotency_key": scope.idempotency_key,
                     "request_hash": request_hash,
                     "response_status": response_status,
                     "response_body_json": json.dumps(response_body),
@@ -123,15 +155,7 @@ def store_idempotency_record(
                 },
             )
     except IntegrityError:
-        existing = lookup_idempotency_record(
-            db,
-            corridor_id=corridor_id,
-            mode=mode,
-            isolation_session_id=isolation_session_id,
-            action=action,
-            idempotency_key=idempotency_key,
-            request_hash=request_hash,
-        )
+        existing = lookup_idempotency_record(db, scope, request_hash)
         if existing is not None:
             return existing
         raise

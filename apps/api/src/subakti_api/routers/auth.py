@@ -41,7 +41,7 @@ def _to_user_info(session: AuthenticatedSession) -> SessionUserInfo:
     )
 
 
-def _set_session_cookie(response: Response, raw_token: str) -> None:
+def set_session_cookie(response: Response, raw_token: str) -> None:
     response.set_cookie(
         key=settings.auth_cookie_name,
         value=raw_token,
@@ -66,7 +66,7 @@ def login(
         password=payload.password,
         correlation_id=get_correlation_id(request),
     )
-    _set_session_cookie(response, raw_token)
+    set_session_cookie(response, raw_token)
     return AuthLoginResponse(
         sessionId=session.session_id,
         mode=session.mode,
@@ -89,7 +89,7 @@ def demo_login(
         persona=payload.persona,
         correlation_id=get_correlation_id(request),
     )
-    _set_session_cookie(response, raw_token)
+    set_session_cookie(response, raw_token)
     return AuthLoginResponse(
         sessionId=session.session_id,
         mode=session.mode,

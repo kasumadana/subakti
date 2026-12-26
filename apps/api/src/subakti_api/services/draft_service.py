@@ -43,6 +43,7 @@ from subakti_api.schemas.runs import (
 )
 from subakti_api.services.auth_service import AuthenticatedSession
 from subakti_api.services.idempotency import (
+    IdempotencyScope,
     compute_request_hash,
     lookup_idempotency_record,
     store_idempotency_record,
@@ -1250,6 +1251,29 @@ def _build_public_projection(
     }
 
 
+def _finalize_readiness_with_idempotency(
+    db: Session,
+    *,
+    scope: IdempotencyScope | None,
+    request_hash: str | None,
+    response_obj: GateReadinessResponse,
+    replan_job: dict[str, Any] | None,
+) -> tuple[GateReadinessResponse, dict[str, Any] | None]:
+    if scope is not None and request_hash is not None:
+        existing = store_idempotency_record(
+            db,
+            scope,
+            request_hash=request_hash,
+            response_status=200,
+            response_body=response_obj.model_dump(mode="json", by_alias=True),
+        )
+        if existing is not None:
+            db.rollback()
+            return GateReadinessResponse.model_validate(existing), None
+    db.commit()
+    return response_obj, replan_job
+
+
 def record_gate_readiness(
     db: Session,
     *,
@@ -1272,6 +1296,18 @@ def record_gate_readiness(
             message="Pada mode OPERATIONAL, konfirmasi kesiapan hanya boleh oleh GATEKEEPER.",
         )
 
+    readiness_scope = (
+        IdempotencyScope(
+            corridor_id=corridor_id,
+            mode=mode,
+            isolation_session_id=session.isolation_session_id,
+            actor_id=session.user_id,
+            action="GATE_READINESS",
+            idempotency_key=req.idempotency_key,
+        )
+        if req.idempotency_key
+        else None
+    )
     readiness_req_hash = (
         compute_request_hash(
             {
@@ -1282,19 +1318,11 @@ def record_gate_readiness(
                 "note": req.note,
             }
         )
-        if req.idempotency_key
+        if readiness_scope is not None
         else None
     )
-    if req.idempotency_key and readiness_req_hash is not None:
-        cached = lookup_idempotency_record(
-            db,
-            corridor_id=corridor_id,
-            mode=mode,
-            isolation_session_id=session.isolation_session_id,
-            action="GATE_READINESS",
-            idempotency_key=req.idempotency_key,
-            request_hash=readiness_req_hash,
-        )
+    if readiness_scope is not None and readiness_req_hash is not None:
+        cached = lookup_idempotency_record(db, readiness_scope, readiness_req_hash)
         if cached is not None:
             return GateReadinessResponse.model_validate(cached), None
 
@@ -1437,24 +1465,13 @@ def record_gate_readiness(
             published=False,
             replanRunId=replan_accepted.run_id,
         )
-        if req.idempotency_key and readiness_req_hash is not None:
-            existing = store_idempotency_record(
-                db,
-                corridor_id=corridor_id,
-                mode=mode,
-                isolation_session_id=session.isolation_session_id,
-                actor_id=session.user_id,
-                action="GATE_READINESS",
-                idempotency_key=req.idempotency_key,
-                request_hash=readiness_req_hash,
-                response_status=200,
-                response_body=response_obj.model_dump(mode="json", by_alias=True),
-            )
-            if existing is not None:
-                db.rollback()
-                return GateReadinessResponse.model_validate(existing), None
-        db.commit()
-        return response_obj, replan_job
+        return _finalize_readiness_with_idempotency(
+            db,
+            scope=readiness_scope,
+            request_hash=readiness_req_hash,
+            response_obj=response_obj,
+            replan_job=replan_job,
+        )
 
     # READY path
     db.execute(
@@ -1602,21 +1619,10 @@ def record_gate_readiness(
         published=published,
         replanRunId=None,
     )
-    if req.idempotency_key and readiness_req_hash is not None:
-        existing = store_idempotency_record(
-            db,
-            corridor_id=corridor_id,
-            mode=mode,
-            isolation_session_id=session.isolation_session_id,
-            actor_id=session.user_id,
-            action="GATE_READINESS",
-            idempotency_key=req.idempotency_key,
-            request_hash=readiness_req_hash,
-            response_status=200,
-            response_body=response_obj.model_dump(mode="json", by_alias=True),
-        )
-        if existing is not None:
-            db.rollback()
-            return GateReadinessResponse.model_validate(existing), None
-    db.commit()
-    return response_obj, None
+    return _finalize_readiness_with_idempotency(
+        db,
+        scope=readiness_scope,
+        request_hash=readiness_req_hash,
+        response_obj=response_obj,
+        replan_job=None,
+    )

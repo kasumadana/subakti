@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from subakti_api.schemas.sandbox import (
 )
 from subakti_api.services.auth_service import AuthenticatedSession
 from subakti_api.services.idempotency import (
+    IdempotencyScope,
     compute_request_hash,
     lookup_idempotency_record,
     store_idempotency_record,
@@ -231,21 +233,25 @@ def reset_current_sandbox_session(
 
     corridor_id = str(sandbox_row["corridor_id"])
     iso_id = session.isolation_session_id
-    req_hash = (
-        compute_request_hash({"sandboxSessionId": iso_id, "action": "SANDBOX_RESET"})
-        if req.idempotency_key
-        else None
-    )
-    if req.idempotency_key and req_hash is not None:
-        cached = lookup_idempotency_record(
-            db,
+    reset_scope = (
+        IdempotencyScope(
             corridor_id=corridor_id,
             mode=SessionMode.SANDBOX,
             isolation_session_id=iso_id,
+            actor_id=session.user_id,
             action="SANDBOX_RESET",
             idempotency_key=req.idempotency_key,
-            request_hash=req_hash,
         )
+        if req.idempotency_key
+        else None
+    )
+    req_hash = (
+        compute_request_hash({"sandboxSessionId": iso_id, "action": "SANDBOX_RESET"})
+        if reset_scope is not None
+        else None
+    )
+    if reset_scope is not None and req_hash is not None:
+        cached = lookup_idempotency_record(db, reset_scope, req_hash)
         if cached is not None:
             cached["deduplicated"] = True
             return SandboxResetResponse.model_validate(cached)
@@ -353,7 +359,7 @@ def reset_current_sandbox_session(
             "actor_id": session.user_id,
             "actor_role": session.role.value,
             "target_id": iso_id,
-            "after_ref": f'{{"resetCount":{new_reset_count}}}',
+            "after_ref": json.dumps({"resetCount": new_reset_count}),
             "correlation_id": correlation_id,
         },
     )
@@ -366,15 +372,10 @@ def reset_current_sandbox_session(
         deletedCounts=deleted_counts,
         deduplicated=False,
     )
-    if req.idempotency_key and req_hash is not None:
+    if reset_scope is not None and req_hash is not None:
         store_idempotency_record(
             db,
-            corridor_id=corridor_id,
-            mode=SessionMode.SANDBOX,
-            isolation_session_id=iso_id,
-            actor_id=session.user_id,
-            action="SANDBOX_RESET",
-            idempotency_key=req.idempotency_key,
+            reset_scope,
             request_hash=req_hash,
             response_status=200,
             response_body=resp.model_dump(mode="json", by_alias=True),

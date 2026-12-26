@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 
 from subakti_api.auth.dependencies import DbSession, get_current_session
 from subakti_api.errors import get_correlation_id
-from subakti_api.routers.auth import _set_session_cookie
+from subakti_api.routers.auth import set_session_cookie
 from subakti_api.schemas.sandbox import (
     CreateSandboxSessionRequest,
     SandboxResetRequest,
@@ -47,7 +47,7 @@ def post_sandbox_session(
         req=req,
         correlation_id=get_correlation_id(request),
     )
-    _set_session_cookie(response, raw_token)
+    set_session_cookie(response, raw_token)
     return sandbox_resp
 
 

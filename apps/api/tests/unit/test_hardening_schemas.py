@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from subakti_api.schemas.auth import SessionMode
 from subakti_api.schemas.runs import GateReadinessRequest
 from subakti_api.schemas.sandbox import (
     CreateSandboxSessionRequest,
@@ -11,7 +12,7 @@ from subakti_api.schemas.sandbox import (
     SandboxResetResponse,
     SandboxSessionResponse,
 )
-from subakti_api.services.idempotency import compute_request_hash
+from subakti_api.services.idempotency import IdempotencyScope, compute_request_hash
 
 
 def test_compute_request_hash_is_canonical_and_sensitive_to_changes() -> None:
@@ -21,6 +22,12 @@ def test_compute_request_hash_is_canonical_and_sensitive_to_changes() -> None:
     assert h1 == h2
     assert h1 != h3
     assert h1.startswith("sha256:")
+
+
+def test_idempotency_scope_includes_actor_id() -> None:
+    s1 = IdempotencyScope("cor-1", SessionMode.OPERATIONAL, "", "usr-1", "GATE_READINESS", "k1")
+    s2 = IdempotencyScope("cor-1", SessionMode.OPERATIONAL, "", "usr-2", "GATE_READINESS", "k1")
+    assert s1 != s2
 
 
 def test_gate_readiness_request_accepts_idempotency_key_alias() -> None:

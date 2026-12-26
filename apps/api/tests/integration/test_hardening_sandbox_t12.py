@@ -341,3 +341,78 @@ def test_scenario_3_missing_weather_escalates_without_draft(hardened_db) -> None
         detail = client.get(f"/api/v1/runs/{run_id}", headers=ops_coord).json()
         assert detail["draftVersionId"] is None
         assert detail["status"] == "FAILED"
+
+
+def test_idempotency_keys_scoped_by_actor_and_evicts_expired(hardened_db) -> None:
+    from sqlalchemy.orm import sessionmaker
+
+    from subakti_api.services.idempotency import (
+        IdempotencyScope,
+        lookup_idempotency_record,
+        store_idempotency_record,
+    )
+
+    _create_user_session(
+        hardened_db,
+        user_id="usr-idem-a",
+        role="COORDINATOR",
+        mode=SessionMode.OPERATIONAL,
+        corridor_ids=[CORRIDOR_ID],
+    )
+    _create_user_session(
+        hardened_db,
+        user_id="usr-idem-b",
+        role="COORDINATOR",
+        mode=SessionMode.OPERATIONAL,
+        corridor_ids=[CORRIDOR_ID],
+    )
+    scope_a = IdempotencyScope(CORRIDOR_ID, SessionMode.OPERATIONAL, "", "usr-idem-a", "ACT", "k1")
+    scope_b = IdempotencyScope(CORRIDOR_ID, SessionMode.OPERATIONAL, "", "usr-idem-b", "ACT", "k1")
+
+    sf = sessionmaker(bind=hardened_db, autoflush=False, autocommit=False)
+    with sf() as db:
+        assert (
+            store_idempotency_record(
+                db,
+                scope_a,
+                request_hash="sha256:a",
+                response_status=200,
+                response_body={"actor": "a"},
+            )
+            is None
+        )
+        assert (
+            store_idempotency_record(
+                db,
+                scope_b,
+                request_hash="sha256:b",
+                response_status=200,
+                response_body={"actor": "b"},
+            )
+            is None
+        )
+        db.commit()
+
+        assert lookup_idempotency_record(db, scope_a, "sha256:a") == {"actor": "a"}
+        assert lookup_idempotency_record(db, scope_b, "sha256:b") == {"actor": "b"}
+
+        # Force expiry on scope_a and verify lookup evicts it instead of replaying.
+        db.execute(
+            text(
+                "UPDATE idempotency_keys "
+                "SET created_at = now() - interval '2 hours', "
+                "    expires_at = now() - interval '1 hour' "
+                "WHERE actor_id = 'usr-idem-a' AND idempotency_key = 'k1'"
+            )
+        )
+        db.commit()
+        assert lookup_idempotency_record(db, scope_a, "sha256:a") is None
+        db.commit()
+
+        remaining = db.execute(
+            text(
+                "SELECT count(*) FROM idempotency_keys "
+                "WHERE actor_id = 'usr-idem-a' AND idempotency_key = 'k1'"
+            )
+        ).scalar_one()
+        assert remaining == 0

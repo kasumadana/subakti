@@ -51,6 +51,7 @@ def upgrade() -> None:
             "corridor_id",
             "mode",
             "isolation_session_id",
+            "actor_id",
             "action",
             "idempotency_key",
             name="uq_idempotency_keys_scope",
@@ -105,7 +106,7 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("id <> ''", name="ck_sandbox_sessions_id_nonempty"),
         sa.CheckConstraint(
-            "status IN ('ACTIVE', 'RESET', 'CLOSED')",
+            "status IN ('ACTIVE', 'CLOSED')",
             name="ck_sandbox_sessions_status",
         ),
         sa.CheckConstraint("reset_count >= 0", name="ck_sandbox_sessions_reset_count_nonneg"),
