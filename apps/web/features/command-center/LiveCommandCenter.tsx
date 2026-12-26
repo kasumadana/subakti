@@ -33,6 +33,7 @@ import {
   startAgentRun,
   submitGateReadiness,
 } from "@/services/runs";
+import { createSandboxSession, resetCurrentSandboxSession } from "@/services/sandbox";
 import { Workbench } from "../approval/Workbench";
 import { CorridorMap } from "../corridor/CorridorMap";
 import { Timeline } from "../timeline/Timeline";
@@ -63,6 +64,8 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rainfallMultiplier, setRainfallMultiplier] = useState(1.0);
+  const [blockedGateIds, setBlockedGateIds] = useState<string[]>([]);
 
   const [timestamp, setTimestamp] = useState<string>("");
   const [selected, setSelected] = useState(location ?? "hilir");
@@ -388,12 +391,65 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         corridorId,
         instruction: instruction.trim() || "Optimalkan bukaan pintu untuk menjaga kapasitas hilir.",
         idempotencyKey: crypto.randomUUID(),
+        ...(session?.mode === "SANDBOX"
+          ? { sandboxScenario: { rainfallMultiplier, blockedGateIds } }
+          : {}),
       });
       followRunStream(accepted.runId, network, activeSlug);
     } catch (err) {
       setBusy(false);
       setError(err instanceof ApiError ? err.message : "Gagal memicu orkestrator agen.");
     }
+  }
+
+  async function handleEnterSandbox() {
+    if (!corridorId) return;
+    stopStream();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await createSandboxSession({ corridorId, scenarioKey: "crisis-sim" });
+      setPlan(null);
+      setTrace([]);
+      setRainfallMultiplier(1.0);
+      setBlockedGateIds([]);
+      setPanel("detail");
+      await init();
+      setNotice("Mode SANDBOX aktif. Perubahan dan reset terisolasi dari data operasional.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal membuat sesi Sandbox.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetSandbox() {
+    if (!corridorId) return;
+    stopStream();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await resetCurrentSandboxSession({ idempotencyKey: crypto.randomUUID() });
+      setPlan(null);
+      setTrace([]);
+      setRainfallMultiplier(1.0);
+      setBlockedGateIds([]);
+      setPanel("detail");
+      await loadCorridorBundle(corridorId);
+      setNotice(`Sandbox direset (reset ke-${res.resetCount}). Data operasional tetap utuh.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal mereset sesi Sandbox.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleBlockedGate(gateId: string) {
+    setBlockedGateIds((prev) =>
+      prev.includes(gateId) ? prev.filter((id) => id !== gateId) : [...prev, gateId],
+    );
   }
 
   async function handleRefreshWeather() {
@@ -624,6 +680,16 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         </select>
         <span className={s.corridorBadge}>{corridorBadge}</span>
         <span className={s.mode}>API · {session?.mode}</span>
+        {session?.mode !== "SANDBOX" && session?.user.role === "COORDINATOR" && (
+          <button
+            type="button"
+            className={s.public}
+            disabled={busy}
+            onClick={() => void handleEnterSandbox()}
+          >
+            Mode Sandbox
+          </button>
+        )}
         <Link className={s.public} href="/command-center">
           Simulasi
         </Link>
@@ -677,6 +743,45 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
             />
+            {session?.mode === "SANDBOX" && (
+              <div className={s.sandboxBox} aria-label="Simulasi Krisis Sandbox">
+                <span className={s.sandboxTitle}>Simulasi Krisis Sandbox</span>
+                <label className="sr-only" htmlFor="sandbox-rainfall">
+                  Pengali curah hujan
+                </label>
+                <select
+                  id="sandbox-rainfall"
+                  className={s.sandboxSelect}
+                  value={rainfallMultiplier}
+                  onChange={(e) => setRainfallMultiplier(Number(e.target.value))}
+                >
+                  <option value={1}>1.0× (Normal)</option>
+                  <option value={1.5}>1.5× (Hujan Ekstrem)</option>
+                  <option value={2}>2.0× (Siaga Tinggi)</option>
+                  <option value={3}>3.0× (Uji Infeasible)</option>
+                </select>
+                <div className={s.sandboxChecks}>
+                  {network.gates.map((g) => (
+                    <label key={g.id} className={s.sandboxCheck}>
+                      <input
+                        type="checkbox"
+                        checked={blockedGateIds.includes(g.id)}
+                        onChange={() => toggleBlockedGate(g.id)}
+                      />
+                      {g.id} terhambat
+                    </label>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className={s.sandboxReset}
+                  disabled={busy}
+                  onClick={() => void handleResetSandbox()}
+                >
+                  Reset Sandbox
+                </button>
+              </div>
+            )}
             <button
               type="button"
               className={s.primary}

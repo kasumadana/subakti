@@ -729,3 +729,224 @@ test("live mode escalates safely when agent finishes with NO_VALID_PLAN and no d
   );
   await expect(page.getByRole("button", { name: "Setujui rencana" })).toHaveCount(0);
 });
+
+test("sandbox mode sends crisis scenario overrides and resets isolated session", async ({
+  page,
+}) => {
+  const slotStart = (hour: number) =>
+    `2026-12-${hour === 24 ? "16" : "15"}T${String(hour % 24).padStart(2, "0")}:00:00+08:00`;
+  const series = Array.from({ length: 24 }, (_, hour) => ({
+    slotStart: slotStart(hour),
+    slotEnd: slotStart(hour + 1),
+    isPastObservation: hour < 14,
+    upstreamPrecipitation: { value: hour === 16 ? 35 : 5, unit: "mm" },
+    downstreamPrecipitation: { value: hour === 16 ? 14 : 2, unit: "mm" },
+    missingReason: null,
+  }));
+  let mode: "DEMO" | "SANDBOX" = "DEMO";
+  let capturedScenario: Record<string, unknown> | null = null;
+  let capturedResetIdem: string | null = null;
+
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await route.fulfill({
+      json: {
+        sessionId: "ses_sbx",
+        mode,
+        isolationSessionId: mode === "SANDBOX" ? "sbx_ui_1" : "demo_ui_1",
+        expiresAt: "2026-12-26T23:00:00+08:00",
+        logoutEndpoint: "/api/v1/auth/logout",
+        user: {
+          userId: "usr_c1",
+          username: "coord-demo-1",
+          displayName: "Koordinator Demo 1",
+          role: "COORDINATOR",
+          allowedCorridorIds: ["cor-tukad-badung"],
+          assignedGateId: null,
+          isDemo: true,
+        },
+      },
+    });
+  });
+  await page.route("**/api/v1/sandbox/sessions", async (route) => {
+    mode = "SANDBOX";
+    await route.fulfill({
+      status: 201,
+      json: {
+        sandboxSessionId: "sbx_ui_1",
+        corridorId: "cor-tukad-badung",
+        mode: "SANDBOX",
+        scenarioKey: "crisis-sim",
+        status: "ACTIVE",
+        resetCount: 0,
+        createdAt: slotStart(14),
+        lastResetAt: null,
+        expiresAt: slotStart(23),
+      },
+    });
+  });
+  await page.route("**/api/v1/sandbox/sessions/current/reset", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    capturedResetIdem = typeof body.idempotencyKey === "string" ? body.idempotencyKey : null;
+    await route.fulfill({
+      json: {
+        sandboxSessionId: "sbx_ui_1",
+        status: "ACTIVE",
+        resetCount: 1,
+        lastResetAt: slotStart(15),
+        deletedCounts: { agent_runs: 1 },
+        deduplicated: false,
+      },
+    });
+  });
+  await page.route("**/api/v1/corridors", async (route) => {
+    await route.fulfill({
+      json: {
+        mode,
+        items: [
+          {
+            corridorId: "cor-tukad-badung",
+            name: "Tukad Badung — Gajah Mada",
+            publicSlug: "tukad-badung-gajah-mada",
+            timezone: "Asia/Makassar",
+            alertStatus: "WATCH",
+            alertSource: "SYNTHETIC_DEMO",
+            masterVersion: 1,
+            origin: "SYNTHETIC_DEMO",
+            zoneCount: 1,
+            gateCount: 1,
+            parcelCount: 0,
+            clusterCount: 0,
+            hasPublishedSchedule: false,
+            updatedAt: slotStart(14),
+          },
+        ],
+      },
+    });
+  });
+  await page.route("**/api/v1/corridors/cor-tukad-badung/snapshot", async (route) => {
+    await route.fulfill({
+      json: {
+        schemaVersion: "0.3.0",
+        snapshotId: "snap_sbx",
+        inputSnapshotHash: "sha256:sbx",
+        corridor: {
+          corridorId: "cor-tukad-badung",
+          name: "Tukad Badung — Gajah Mada",
+          publicSlug: "tukad-badung-gajah-mada",
+          timezone: "Asia/Makassar",
+          mode,
+          origin: "SYNTHETIC_DEMO",
+          masterVersion: 1,
+          alertStatus: "WATCH",
+          alertSource: "SYNTHETIC_DEMO",
+        },
+        capturedAt: slotStart(14),
+        horizon: {
+          kind: "CALENDAR_DAY",
+          start: slotStart(0),
+          end: slotStart(24),
+          intervalMinutes: 60,
+          slotCount: 24,
+          frozenThrough: slotStart(14),
+        },
+        baselinePolicy: {
+          kind: "HOLD_INITIAL_OPENING",
+          version: "v1",
+          source: "CAPTURED_ACTUAL_OPENINGS",
+          initialOpenings: { "T-03": 30 },
+        },
+        locks: [],
+        weather: {
+          weatherSnapshotId: "wx_sbx",
+          source: "SYNTHETIC_FIXTURE",
+          sourceVariable: "precipitation",
+          fetchedAt: slotStart(14),
+          freshness: "FRESH",
+          staleThresholdMinutes: 90,
+          completeness: "COMPLETE",
+          fallbackReason: null,
+          locations: [],
+          series,
+        },
+        topology: {
+          geometryMode: "SCHEMATIC_ONLY",
+          unitBasis: "SYNTHETIC_MODEL",
+          decisionStepPct: 10,
+          sourceSupply: null,
+          runoffCoefficient: { value: null, unit: "sm/mm", missingReason: "PENDING" },
+          zones: [
+            {
+              zoneId: "hilir",
+              name: "Gajah Mada",
+              zoneType: "DOWNSTREAM_DRAINAGE",
+              safeCapacity: { value: 10, unit: "sm" },
+              baseFlow: null,
+              retention: null,
+              missingReason: null,
+              geometry: null,
+              geometrySource: "NONE",
+            },
+          ],
+          gates: [
+            {
+              gateId: "T-03",
+              name: "Retensi",
+              fromZoneId: "hilir",
+              toZoneId: "hilir",
+              maxDischarge: null,
+              actualOpeningPct: 30,
+              observedAt: slotStart(13),
+              condition: "OPERATIONAL",
+              missingReason: null,
+            },
+          ],
+          parcels: [],
+          clusters: [],
+        },
+        dataIssues: [],
+      },
+    });
+  });
+  await page.route("**/api/v1/drafts?corridorId=cor-tukad-badung", async (route) => {
+    await route.fulfill({ json: [] });
+  });
+  await page.route("**/api/v1/runs", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    capturedScenario = (body.sandboxScenario ?? null) as Record<string, unknown> | null;
+    await route.fulfill({
+      status: 202,
+      json: {
+        runId: "run_sbx_1",
+        corridorId: "cor-tukad-badung",
+        mode: "SANDBOX",
+        status: "RUNNING",
+        streamUrl: "/api/v1/runs/run_sbx_1/stream",
+        createdAt: slotStart(14),
+        deduplicated: false,
+      },
+    });
+  });
+  await page.route("**/api/v1/runs/run_sbx_1/stream", async (route) => {
+    const body = [
+      `id: 1\nevent: run_started\ndata: ${JSON.stringify({ seq: 1, eventType: "run_started", kind: "DECISION", name: "run_started", status: "OK", summary: "Sandbox dimulai.", durationMs: 0, createdAt: slotStart(14), data: {} })}\n\n`,
+      `id: 2\nevent: run_finished\ndata: ${JSON.stringify({ seq: 2, eventType: "run_finished", kind: "DECISION", name: "run_finished", status: "STOPPED", summary: "Selesai.", durationMs: 0, createdAt: slotStart(14), data: { runStatus: "FAILED", outcome: "NO_VALID_PLAN", reason: "INFEASIBLE_CAPACITY" } })}\n\n`,
+    ].join("");
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body });
+  });
+
+  await page.goto("/command-center?mode=live");
+  await page.getByRole("button", { name: "Mode Sandbox" }).click();
+  await expect(page.getByText("Simulasi Krisis Sandbox")).toBeVisible();
+  await page.getByLabel("Pengali curah hujan").selectOption("1.5");
+  await page.getByLabel("T-03 terhambat").check();
+  await page.getByRole("button", { name: "Susun rencana AI" }).click();
+  await expect
+    .poll(() => capturedScenario)
+    .toEqual({
+      rainfallMultiplier: 1.5,
+      blockedGateIds: ["T-03"],
+    });
+  await page.getByRole("button", { name: "Reset Sandbox" }).click();
+  await expect.poll(() => capturedResetIdem).toBeTruthy();
+  await expect(page.getByText(/reset ke-1/i)).toBeVisible();
+});
