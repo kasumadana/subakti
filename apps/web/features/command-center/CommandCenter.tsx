@@ -28,6 +28,7 @@ import { Workbench } from "../approval/Workbench";
 import { CorridorMap, type AtlasHandle } from "../corridor/CorridorMap";
 import { Timeline } from "../timeline/Timeline";
 import { Info as Guide, Inspector, NetworkList, Risk } from "./Panels";
+import { LiveCommandCenter } from "./LiveCommandCenter";
 import s from "./command.module.css";
 
 const BaliOverview = dynamic(() => import("../corridor/BaliOverview"), { ssr: false });
@@ -41,6 +42,21 @@ type MobileView = "peta" | "lokasi" | "rencana";
 type DialogView = "coverage" | "guide" | "list" | Gate;
 
 export function CommandCenter({
+  mode,
+  scenario,
+  location,
+  hour,
+}: {
+  mode?: string;
+  scenario?: string;
+  location?: string;
+  hour?: string;
+}) {
+  if (mode === "live") return <LiveCommandCenter location={location} hour={hour} />;
+  return <SimulatedCommandCenter scenario={scenario} location={location} hour={hour} />;
+}
+
+function SimulatedCommandCenter({
   scenario,
   location,
   hour,
@@ -251,6 +267,9 @@ function Workspace({
           Bali <span>/</span> Tukad Badung <ChevronDown size={16} />
         </button>
         <span className={s.mode}>Simulasi</span>
+        <Link className={s.public} href="/command-center?mode=live">
+          Mode API nyata
+        </Link>
         <Link className={s.public} href="/master-data">
           Master data
         </Link>

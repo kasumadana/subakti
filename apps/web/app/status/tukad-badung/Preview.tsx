@@ -18,6 +18,7 @@ const FRESHNESS_LABELS: Record<PublicCorridorResponse["freshness"], string> = {
 
 const SOURCE_LABELS: Record<string, string> = {
   SYNTHETIC_DEMO_FIXTURE: "Contoh simulasi sintetis",
+  DEMO_SOLVER: "Solver demo Subakti",
   OPEN_METEO: "Open-Meteo",
   OPERATIONAL: "Operasional",
 };
@@ -206,7 +207,10 @@ export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string })
   const schedule = data.schedule!;
   const gates = Array.from(new Set(schedule.flatMap((slot) => Object.keys(slot.openings))));
   const isDemoSeed =
-    data.executionKind === "ILLUSTRATIVE_SEED" || data.source === "SYNTHETIC_DEMO_FIXTURE";
+    data.executionKind === "ILLUSTRATIVE_SEED" ||
+    data.executionKind === "DEMO_FINAL_SCHEDULE" ||
+    data.source === "SYNTHETIC_DEMO_FIXTURE" ||
+    data.source === "DEMO_SOLVER";
 
   return (
     <section>

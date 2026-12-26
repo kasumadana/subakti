@@ -2,10 +2,13 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { Wordmark } from "@/components/Wordmark";
 import { band, formatDate, formatTime, type Network } from "@/domain";
+import { loginDemo } from "@/services/auth";
+import { ApiError } from "@/services/http";
 import { CorridorMap } from "../corridor/CorridorMap";
 import { statusText } from "../corridor/network";
 import { AgentStory, type ProposedLoad } from "./AgentStory";
@@ -62,6 +65,9 @@ export function Landing({
   network: Network;
   proposedLoads: ProposedLoad[];
 }) {
+  const router = useRouter();
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [selected, select] = useState("hilir");
   const [index, seek] = useState(() =>
     network.baseline.reduce(
@@ -70,6 +76,21 @@ export function Landing({
       0,
     ),
   );
+  async function handleDemoLogin() {
+    setDemoBusy(true);
+    setDemoError(null);
+    try {
+      await loginDemo("coord_1");
+      router.push("/command-center?mode=live");
+    } catch (err) {
+      setDemoError(
+        err instanceof ApiError
+          ? err.message
+          : "Gagal memulai sesi demo API. Pastikan backend FastAPI aktif.",
+      );
+      setDemoBusy(false);
+    }
+  }
   const demo = "/bali?lokasi=" + encodeURIComponent(selected) + "&jam=" + index;
   const slot = network.baseline[index];
   const location = network.segments.find((item) => item.id === selected)!;
@@ -95,10 +116,23 @@ export function Landing({
                 <Link className={s.primary} href="/bali">
                   Jelajahi Bali <ArrowRight size={19} />
                 </Link>
+                <button
+                  type="button"
+                  className={s.demo}
+                  disabled={demoBusy}
+                  onClick={() => void handleDemoLogin()}
+                >
+                  {demoBusy ? "Membuka…" : "Masuk Mode Demo"}
+                </button>
                 <a className={s.secondary} href="#agen">
                   Cara kerja AI <ArrowRight size={18} />
                 </a>
               </div>
+              {demoError && (
+                <p role="alert" className={s.demoError}>
+                  {demoError}
+                </p>
+              )}
             </div>
             <figure className={s.landscape}>
               <Image

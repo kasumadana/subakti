@@ -75,11 +75,13 @@ export async function apiRequestJson<T>(url: string, init: RequestInit = {}): Pr
   return (await response.json()) as T;
 }
 
+const UNAUTH_CODES = new Set(["UNAUTHENTICATED", "SESSION_EXPIRED", "SESSION_REVOKED"]);
+
 export async function fetchSession(signal?: AbortSignal): Promise<SessionInfoResponse | null> {
   try {
     return await apiRequestJson<SessionInfoResponse>("/api/v1/auth/me", { signal });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401 && error.code === "UNAUTHENTICATED") {
+    if (error instanceof ApiError && error.status === 401 && UNAUTH_CODES.has(error.code)) {
       return null;
     }
     throw error;

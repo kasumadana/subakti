@@ -46,8 +46,53 @@ function Trace({ plan }: { plan: Plan }) {
           <li key={index}>{text}</li>
         ))}
       </ol>
-      <p className={styles.note}>Simulasi tanpa menjalankan AI atau optimasi.</p>
+      <p className={styles.note}>
+        {plan.live
+          ? "Jejak langsung dari orkestrator LangGraph melalui SSE."
+          : "Simulasi tanpa menjalankan AI atau optimasi."}
+      </p>
     </>
+  );
+}
+
+function formatMetric(
+  value: string | number | null | undefined,
+  reason: string | null | undefined,
+) {
+  if (value == null) return reason ? `Belum tersedia (${reason})` : "Belum tersedia";
+  return String(value);
+}
+
+function LiveMetrics({ plan }: { plan: Plan }) {
+  const m = plan.impactMetrics;
+  if (!m && (!plan.rationales || plan.rationales.length === 0)) return null;
+  return (
+    <details open className={styles.effects}>
+      <summary>Metrik server dan alasan AI</summary>
+      {m && (
+        <>
+          {m.zonePeaks.map((z) => (
+            <p key={z.zoneId}>
+              Puncak {z.zoneId}: {z.baselinePct}% → {z.proposedPct}%
+            </p>
+          ))}
+          <p>
+            Jain Index: {formatMetric(m.jainBaseline.value, m.jainBaseline.unavailableReason)} →{" "}
+            {formatMetric(m.jainProposed.value, m.jainProposed.unavailableReason)}
+          </p>
+          <p>
+            Eksposur klaster:{" "}
+            {formatMetric(m.exposedUnitsBaseline.value, m.exposedUnitsBaseline.unavailableReason)} →{" "}
+            {formatMetric(m.exposedUnitsProposed.value, m.exposedUnitsProposed.unavailableReason)}
+          </p>
+        </>
+      )}
+      {plan.rationales?.map((r) => (
+        <p key={r.gateId}>
+          <strong>{r.gateId}:</strong> {r.text}
+        </p>
+      ))}
+    </details>
   );
 }
 
@@ -94,7 +139,9 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
       )}
       {slot.loads.hilir == null && (
         <p className={styles.note}>
-          Dampak pada saluran dan sawah belum dihitung ulang untuk perubahan ini.
+          {plan.live && plan.impactMetrics
+            ? "Beban per jam belum tersedia dari server; lihat puncak zona dan Jain Index di bawah."
+            : "Dampak pada saluran dan sawah belum dihitung ulang untuk perubahan ini."}
         </p>
       )}
       {changes.length > 0 && (
@@ -170,14 +217,19 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
       </div>
       <p role="status" className={plan.issue ? styles.issue : styles.success}>
         {plan.issue ? <CircleAlert size={18} /> : <CircleCheck size={18} />}
-        {plan.issue ?? "Lolos pemeriksaan simulasi"}
+        {plan.issue ?? (plan.live ? "Lolos pemeriksaan server" : "Lolos pemeriksaan simulasi")}
       </p>
+      {plan.live && <LiveMetrics plan={plan} />}
     </>
   );
 }
 
 function Readiness({ plan, timestamp, network, report }: Props & { report: (id: string) => void }) {
   const slot = plan.proposed.find((item) => item.timestamp === timestamp);
+  const visibleGates =
+    plan.live && plan.requiredGates?.length
+      ? network.gates.filter((g) => plan.requiredGates!.includes(g.id) || plan.blocked === g.id)
+      : network.gates;
   return (
     <>
       <p>Jadwal disetujui. Tunggu laporan penjaga.</p>
@@ -185,7 +237,7 @@ function Readiness({ plan, timestamp, network, report }: Props & { report: (id: 
         Buka tugas untuk mencoba peran penjaga. Setiap penjaga hanya melihat jadwal pintunya.
       </p>
       <ul className={styles.readiness}>
-        {network.gates.map(({ id, name }) => (
+        {visibleGates.map(({ id, name }) => (
           <li key={id} className={styles.row}>
             <span className={styles.gateName}>
               <strong>
@@ -226,13 +278,17 @@ export function Workbench(props: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   const phase = plan.status === "invalid" ? "draft" : plan.status;
   const reviewing = phase === "running" || phase === "replanning";
-  const count = network.gates.filter((gate) => gate.id !== plan.blocked).length;
+  const count =
+    plan.live && plan.requiredGates?.length
+      ? plan.requiredGates.length
+      : network.gates.filter((gate) => gate.id !== plan.blocked).length;
+  const publicHref = `/status/${encodeURIComponent(plan.publicSlug ?? "tukad-badung-gajah-mada")}`;
   const headings = {
-    running: "Jejak simulasi agen AI",
+    running: plan.live ? "Jejak agen AI (SSE nyata)" : "Jejak simulasi agen AI",
     replanning: "Rencana perlu diubah",
     draft: "Tinjau draf",
     pending: "Kesiapan lapangan",
-    final: "Jadwal final simulasi",
+    final: plan.live ? "Jadwal final" : "Jadwal final simulasi",
   };
 
   useEffect(() => {
@@ -282,7 +338,7 @@ export function Workbench(props: Props) {
                 menyetujui jadwal pengganti.
               </p>
             )}
-            {phase === "running" && (
+            {phase === "running" && !plan.live && (
               <p className={styles.request}>“Kurangi beban di hilir dan jaga pasokan air sawah.”</p>
             )}
             {phase === "running" && (
@@ -331,8 +387,9 @@ export function Workbench(props: Props) {
                   <CircleCheck size={18} /> {count} temuku siap
                 </p>
                 <p>
-                  Koordinator menyetujui jadwal dan seluruh temuku yang diwajibkan telah
-                  dikonfirmasi dalam simulasi.
+                  {plan.live
+                    ? "Koordinator menyetujui jadwal dan seluruh temuku yang diwajibkan telah mengonfirmasi kesiapan."
+                    : "Koordinator menyetujui jadwal dan seluruh temuku yang diwajibkan telah dikonfirmasi dalam simulasi."}
                 </p>
                 <p className={styles.note}>
                   Status final tidak menunjukkan pergerakan pintu air di lapangan.
@@ -348,7 +405,9 @@ export function Workbench(props: Props) {
               <button onClick={() => open({ type: "schedule" })}>
                 <NotebookText size={16} /> Jadwal 24 jam
               </button>
-              <button onClick={() => open({ type: "trace" })}>Jejak simulasi</button>
+              <button onClick={() => open({ type: "trace" })}>
+                {plan.live ? "Jejak agen AI" : "Jejak simulasi"}
+              </button>
             </div>
           </>
         )}
@@ -356,8 +415,18 @@ export function Workbench(props: Props) {
       {phase !== "pending" && (
         <div className={styles.actions}>
           {reviewing && (
-            <button className={styles.primary} onClick={() => onAction({ type: "review" })}>
-              Tinjau draf <ArrowRight size={17} />
+            <button
+              className={styles.primary}
+              disabled={Boolean(plan.live && phase === "running")}
+              onClick={() => onAction({ type: "review" })}
+            >
+              {plan.live && phase === "running" ? (
+                "Menunggu agen selesai…"
+              ) : (
+                <>
+                  Tinjau draf <ArrowRight size={17} />
+                </>
+              )}
             </button>
           )}
           {phase === "draft" && (
@@ -377,19 +446,18 @@ export function Workbench(props: Props) {
           {phase === "final" && (
             <div className={styles.finalActions}>
               {!plan.issue && (
-                <Link
-                  className={styles.primary}
-                  href="/status/tukad-badung-gajah-mada"
-                  target="_blank"
-                  rel="noopener"
-                >
+                <Link className={styles.primary} href={publicHref} target="_blank" rel="noopener">
                   Lihat status publik <ExternalLink size={16} />
                   <span className="sr-only"> di tab baru</span>
                 </Link>
               )}
               <button
                 className={styles.restart}
-                title="Hapus pratinjau publik simulasi ini dan kembali ke jadwal dasar"
+                title={
+                  plan.live
+                    ? "Bersihkan tampilan rencana saat ini dan kembali ke kondisi jaringan"
+                    : "Hapus pratinjau publik simulasi ini dan kembali ke jadwal dasar"
+                }
                 onClick={() => onAction({ type: "reset" })}
               >
                 <RotateCcw size={16} /> Mulai ulang
@@ -420,7 +488,7 @@ export function Workbench(props: Props) {
                           network.gates.find((g) => g.id === overlay.gateId)?.name
                         : "",
                     schedule: "Jadwal 24 jam",
-                    trace: "Jejak simulasi",
+                    trace: plan.live ? "Jejak agen AI" : "Jejak simulasi",
                   }[overlay.type]
                 }
               </h2>
@@ -449,8 +517,8 @@ export function Workbench(props: Props) {
                 <table>
                   <caption>
                     Bukaan{" "}
-                    {phase === "final" ? "final" : phase === "pending" ? "disetujui" : "usulan"} ·
-                    simulasi
+                    {phase === "final" ? "final" : phase === "pending" ? "disetujui" : "usulan"} ·{" "}
+                    {plan.live ? "data server" : "simulasi"}
                   </caption>
                   <thead>
                     <tr>
@@ -490,7 +558,10 @@ export function Workbench(props: Props) {
                       Setelah disetujui, setiap penjaga perlu mengonfirmasi kesiapan sebelum jadwal
                       menjadi final.
                     </p>
-                    <p>Jadwal 24 jam untuk {count} temuku telah lolos pemeriksaan simulasi.</p>
+                    <p>
+                      Jadwal 24 jam untuk {count} temuku telah lolos{" "}
+                      {plan.live ? "pemeriksaan validator server" : "pemeriksaan simulasi"}.
+                    </p>
                     <p>Persetujuan tidak menggerakkan pintu air.</p>
                   </>
                 )}

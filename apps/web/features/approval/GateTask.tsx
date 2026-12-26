@@ -25,7 +25,8 @@ export function GateTask({
   return (
     <div className={s.task}>
       <p>
-        Simulasi · {formatDate(slot.timestamp)} · Versi {plan.version}, revisi {plan.revision}
+        {plan.live ? "Mode API" : "Simulasi"} · {formatDate(slot.timestamp)} · Versi {plan.version},
+        revisi {plan.revision}
       </p>
       <div className={s.hour}>
         <span>{formatTime(slot.timestamp)} WITA</span>

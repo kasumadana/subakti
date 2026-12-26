@@ -3,12 +3,13 @@ import { CommandCenter } from "@/features/command-center/CommandCenter";
 export default async function CommandCenterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ scenario?: string; lokasi?: string; jam?: string }>;
+  searchParams: Promise<{ scenario?: string; lokasi?: string; jam?: string; mode?: string }>;
 }) {
-  const { scenario, lokasi, jam } = await searchParams;
+  const { scenario, lokasi, jam, mode } = await searchParams;
   return (
     <CommandCenter
-      key={[scenario, lokasi, jam].join(":")}
+      key={[mode, scenario, lokasi, jam].join(":")}
+      mode={mode}
       scenario={scenario}
       location={lokasi}
       hour={jam}
