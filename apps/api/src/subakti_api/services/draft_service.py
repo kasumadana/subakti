@@ -42,6 +42,12 @@ from subakti_api.schemas.runs import (
     RejectDraftRequest,
 )
 from subakti_api.services.auth_service import AuthenticatedSession
+from subakti_api.services.idempotency import (
+    IdempotencyScope,
+    compute_request_hash,
+    lookup_idempotency_record,
+    store_idempotency_record,
+)
 from subakti_api.services.run_service import (
     _append_run_event,
     create_run_record,
@@ -1245,6 +1251,29 @@ def _build_public_projection(
     }
 
 
+def _finalize_readiness_with_idempotency(
+    db: Session,
+    *,
+    scope: IdempotencyScope | None,
+    request_hash: str | None,
+    response_obj: GateReadinessResponse,
+    replan_job: dict[str, Any] | None,
+) -> tuple[GateReadinessResponse, dict[str, Any] | None]:
+    if scope is not None and request_hash is not None:
+        existing = store_idempotency_record(
+            db,
+            scope,
+            request_hash=request_hash,
+            response_status=200,
+            response_body=response_obj.model_dump(mode="json", by_alias=True),
+        )
+        if existing is not None:
+            db.rollback()
+            return GateReadinessResponse.model_validate(existing), None
+    db.commit()
+    return response_obj, replan_job
+
+
 def record_gate_readiness(
     db: Session,
     *,
@@ -1266,6 +1295,36 @@ def record_gate_readiness(
             code="FORBIDDEN_ROLE",
             message="Pada mode OPERATIONAL, konfirmasi kesiapan hanya boleh oleh GATEKEEPER.",
         )
+
+    readiness_scope = (
+        IdempotencyScope(
+            corridor_id=corridor_id,
+            mode=mode,
+            isolation_session_id=session.isolation_session_id,
+            actor_id=session.user_id,
+            action="GATE_READINESS",
+            idempotency_key=req.idempotency_key,
+        )
+        if req.idempotency_key
+        else None
+    )
+    readiness_req_hash = (
+        compute_request_hash(
+            {
+                "versionId": version_id,
+                "gateId": req.gate_id,
+                "state": req.state,
+                "issueType": req.issue_type,
+                "note": req.note,
+            }
+        )
+        if readiness_scope is not None
+        else None
+    )
+    if readiness_scope is not None and readiness_req_hash is not None:
+        cached = lookup_idempotency_record(db, readiness_scope, readiness_req_hash)
+        if cached is not None:
+            return GateReadinessResponse.model_validate(cached), None
 
     if row["status"] != "APPROVED_PENDING_READINESS":
         raise ApiError(
@@ -1398,17 +1457,20 @@ def record_gate_readiness(
                     },
                 },
             )
-        db.commit()
-
+        db.flush()
         refreshed = _load_scoped_version(db, version_id=version_id, session=session)
-        return (
-            GateReadinessResponse(
-                draft=_build_draft_detail(db, version_row=refreshed),
-                finalized=False,
-                published=False,
-                replanRunId=replan_accepted.run_id,
-            ),
-            replan_job,
+        response_obj = GateReadinessResponse(
+            draft=_build_draft_detail(db, version_row=refreshed),
+            finalized=False,
+            published=False,
+            replanRunId=replan_accepted.run_id,
+        )
+        return _finalize_readiness_with_idempotency(
+            db,
+            scope=readiness_scope,
+            request_hash=readiness_req_hash,
+            response_obj=response_obj,
+            replan_job=replan_job,
         )
 
     # READY path
@@ -1549,14 +1611,18 @@ def record_gate_readiness(
             correlation_id=correlation_id,
         )
 
-    db.commit()
+    db.flush()
     refreshed = _load_scoped_version(db, version_id=version_id, session=session)
-    return (
-        GateReadinessResponse(
-            draft=_build_draft_detail(db, version_row=refreshed),
-            finalized=finalized,
-            published=published,
-            replanRunId=None,
-        ),
-        None,
+    response_obj = GateReadinessResponse(
+        draft=_build_draft_detail(db, version_row=refreshed),
+        finalized=finalized,
+        published=published,
+        replanRunId=None,
+    )
+    return _finalize_readiness_with_idempotency(
+        db,
+        scope=readiness_scope,
+        request_hash=readiness_req_hash,
+        response_obj=response_obj,
+        replan_job=None,
     )

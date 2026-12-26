@@ -157,6 +157,7 @@ class GateReadinessRequest(_CamelModel):
     state: Literal["READY", "BLOCKED"]
     issue_type: str | None = Field(default=None, alias="issueType")
     note: str | None = None
+    idempotency_key: str | None = Field(default=None, alias="idempotencyKey")
 
 
 class GateReadinessResponse(_CamelModel):

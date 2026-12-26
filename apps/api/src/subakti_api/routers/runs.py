@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Response, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
+from sqlalchemy.engine import Engine
 
 from subakti_api.auth.dependencies import DbSession, ensure_coordinator, get_current_session
 from subakti_api.schemas.runs import CreateRunRequest, RunAcceptedResponse, RunDetailResponse
@@ -77,6 +78,22 @@ def get_run(
     return get_run_detail(db, run_id=run_id, session=session)
 
 
+def _prepare_sse_stream(
+    run_id: str,
+    response: Response,
+    session: CurrentSession,
+    db: DbSession,
+) -> Engine:
+    # Enforce auth, corridor scope, and (mode, isolation_session_id) before streaming starts,
+    # and prevent proxy buffering/transformation. FastAPI's EventSourceResponse already emits
+    # `X-Accel-Buffering: no`.
+    _load_scoped_run(db, run_id=run_id, session=session)
+    response.headers["Cache-Control"] = "private, no-cache, no-transform"
+    engine = db.get_bind()
+    db.close()
+    return engine
+
+
 @router.get(
     "/{run_id}/stream",
     response_class=EventSourceResponse,
@@ -84,13 +101,8 @@ def get_run(
 )
 async def stream_run(
     run_id: str,
-    session: CurrentSession,
-    db: DbSession,
+    engine: Annotated[Engine, Depends(_prepare_sse_stream)],
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> AsyncIterable[ServerSentEvent]:
-    # Enforce auth, corridor scope, and (mode, isolation_session_id) before streaming starts.
-    _load_scoped_run(db, run_id=run_id, session=session)
-    engine = db.get_bind()
-    db.close()
     async for event in stream_run_events(engine, run_id=run_id, last_event_id=last_event_id):
         yield event
