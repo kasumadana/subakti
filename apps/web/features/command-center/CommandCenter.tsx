@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -8,36 +9,64 @@ import {
   CalendarDays,
   CircleHelp,
   CloudRain,
-  Database,
   Info,
-  List,
-  MapPinned,
-  PanelsTopLeft,
+  Database,
+  ChevronDown,
+  PanelLeft,
+  PanelRight,
+  Map as MapIcon,
+  Workflow,
+  ClipboardList,
+  ScanSearch,
   TriangleAlert,
-  UserRound,
   X,
 } from "lucide-react";
 import { Wordmark } from "@/components/Wordmark";
-import {
-  formatDate,
-  formatTime,
-  type Gate,
-  type Network,
-  type Plan,
-  type PlanAction,
-} from "@/domain";
-import { createMockGateway, type MockGateway } from "@/services";
+import { formatDate, formatTime, type Gate, type Network, type PlanAction } from "@/domain";
+import { useDemo } from "../approval/DemoSession";
 import { Workbench } from "../approval/Workbench";
 import { CorridorMap, type AtlasHandle } from "../corridor/CorridorMap";
 import { Timeline } from "../timeline/Timeline";
-import { Info as Guide, Inspector, NetworkList, planLabel, Risk } from "./Panels";
+import { Info as Guide, Inspector, NetworkList, Risk } from "./Panels";
+import { LiveCommandCenter } from "./LiveCommandCenter";
 import s from "./command.module.css";
 
-type DataState = { state: "loading" | "error" | "empty" } | { state: "ready"; network: Network };
-type DialogView = "guide" | "list" | Gate;
+const BaliOverview = dynamic(() => import("../corridor/BaliOverview"), { ssr: false });
+const CityMap = dynamic(() => import("../corridor/CityMap"), {
+  ssr: false,
+  loading: () => <p role="status">Menyiapkan peta…</p>,
+});
 
-export function CommandCenter({ scenario }: { scenario?: string }) {
-  const [gateway] = useState(() => createMockGateway(scenario));
+type DataState = { state: "loading" | "error" | "empty" } | { state: "ready"; network: Network };
+type MobileView = "peta" | "lokasi" | "rencana";
+type DialogView = "coverage" | "guide" | "list" | Gate;
+
+export function CommandCenter({
+  mode,
+  scenario,
+  location,
+  hour,
+}: {
+  mode?: string;
+  scenario?: string;
+  location?: string;
+  hour?: string;
+}) {
+  if (mode === "live") return <LiveCommandCenter location={location} hour={hour} />;
+  return <SimulatedCommandCenter scenario={scenario} location={location} hour={hour} />;
+}
+
+function SimulatedCommandCenter({
+  scenario,
+  location,
+  hour,
+}: {
+  scenario?: string;
+  location?: string;
+  hour?: string;
+}) {
+  const session = useDemo(scenario);
+  const { gateway } = session;
   const [data, setData] = useState<DataState>({ state: "loading" });
   useEffect(() => {
     const controller = new AbortController();
@@ -71,16 +100,37 @@ export function CommandCenter({ scenario }: { scenario?: string }) {
         {data.state !== "loading" && <a href="/command-center">Buka simulasi hujan hulu</a>}
       </main>
     );
-  return <Workspace network={data.network} gateway={gateway} />;
+  return <Workspace network={data.network} session={session} location={location} hour={hour} />;
 }
 
-function Workspace({ network, gateway }: { network: Network; gateway: MockGateway }) {
+function Workspace({
+  network,
+  session,
+  location,
+  hour,
+}: {
+  network: Network;
+  session: ReturnType<typeof useDemo>;
+  location?: string;
+  hour?: string;
+}) {
   const peak = network.baseline.reduce((a, b) => ((b.rain ?? -1) > (a.rain ?? -1) ? b : a));
-  const [timestamp, setTimestamp] = useState(peak.timestamp);
-  const [selected, setSelected] = useState("hilir");
+  const [timestamp, setTimestamp] = useState(
+    network.baseline[Number(hour)]?.timestamp ?? peak.timestamp,
+  );
+  const [selected, setSelected] = useState(
+    location && [...network.segments, ...network.gates].some((item) => item.id === location)
+      ? location
+      : "hilir",
+  );
   const [playing, setPlaying] = useState(false);
-  const [plan, setPlan] = useState<Plan | null>(null);
-  const [proposed, setProposed] = useState(false);
+  const { gateway, plan, setPlan } = session;
+  const [proposed, setProposed] = useState(!!plan?.proposed.length && plan.status !== "replanning");
+  const [city, setCity] = useState(false);
+  const [left, setLeft] = useState(true);
+  const [right, setRight] = useState(true);
+  const [view, setView] = useState<MobileView>("peta");
+  const MapView = city ? CityMap : CorridorMap;
   const [expanded, setExpanded] = useState(false);
   const [panel, setPanel] = useState<"detail" | "plan">("detail");
   const [dialogView, setDialogView] = useState<DialogView>("guide");
@@ -93,7 +143,8 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
   const slot = slots[index];
   const gate = network.gates.find((g) => g.id === selected);
   const segment = network.segments.find((z) => z.id === (gate?.segmentId ?? selected))!;
-  const unavailable = network.stale || network.baseline.some((t) => t.rain == null);
+  const unavailable =
+    network.stale || network.baseline.some((t) => t.rain == null || t.downstreamRain == null);
 
   useEffect(() => {
     if (!playing) return;
@@ -117,20 +168,44 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
   function open(view: DialogView) {
     setPlaying(false);
     setDialogView(view);
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
   }
-  function showAside(target: "plan" | "detail", navigate = true) {
+  useEffect(() => {
+    function restore() {
+      const hash = window.location.hash;
+      const page = hash === "#rencana" ? "rencana" : hash === "#lokasi" ? "lokasi" : "peta";
+      setView(page);
+      setPanel(page === "rencana" ? "plan" : "detail");
+      setExpanded(false);
+    }
+    restore();
+    window.addEventListener("hashchange", restore);
+    return () => window.removeEventListener("hashchange", restore);
+  }, []);
+  function navigate(view: MobileView) {
+    setView(view);
+    setExpanded(false);
+    setPlaying(false);
+    if (window.location.hash !== "#" + view) window.history.pushState(null, "", "#" + view);
+    window.scrollTo(0, 0);
+  }
+  function showAside(target: "plan" | "detail", jump = true) {
+    setRight(true);
     setPanel(target);
+    if (jump && window.innerWidth < 1024) navigate(target === "plan" ? "rencana" : "lokasi");
     requestAnimationFrame(() => {
       if (!aside.current) return;
       aside.current.scrollTop = 0;
-      if (navigate && window.innerWidth < 1024) aside.current.scrollIntoView({ block: "start" });
+      if (jump && window.innerWidth < 1024) aside.current.focus({ preventScroll: true });
     });
   }
   function select(id: string, locate = true) {
     if (locate) map.current?.locate(id);
     setSelected(id);
-    if (dialog.current?.open) dialog.current.close();
+    if (dialog.current?.open) {
+      dialog.current.close();
+      if (window.innerWidth < 1024) navigate("peta");
+    }
     showAside("detail", false);
   }
   function dispatch(action: PlanAction) {
@@ -151,6 +226,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
     setTimestamp(peak.timestamp);
     setPlaying(false);
     select("hilir");
+    setProposed(false);
   }
 
   const shared = { network, selected, segment, slot, onSelect: select };
@@ -163,15 +239,21 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
         : "Usulan";
   const title =
     dialogView === "list"
-      ? "Pilih objek"
-      : dialogView === "guide"
-        ? "Panduan pusat kendali"
-        : "Jadwal " + dialogView.id + " · " + dialogView.name;
+      ? "Pilih lokasi di Tukad Badung"
+      : dialogView === "coverage"
+        ? "Cakupan di Bali"
+        : dialogView === "guide"
+          ? "Panduan pusat kendali"
+          : "Jadwal " + dialogView.id + " · " + dialogView.name;
 
   return (
     <div
       className={s.shell}
+      data-view={view}
+      data-reviewing={!!plan && panel === "plan" && right}
       data-expanded={expanded}
+      data-left={left}
+      data-right={right}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented && !dialog.current?.open)
           setExpanded(false);
@@ -181,63 +263,106 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
         <Link href="/" aria-label="Beranda Subakti">
           <Wordmark />
         </Link>
-        <nav aria-label="Navigasi utama">
-          <a aria-current="page" href="#pusat">
-            <PanelsTopLeft size={17} />
-            Pusat kendali
-          </a>
-          <a href="/status/tukad-badung" target="_blank" rel="noopener">
-            Status publik <ArrowUpRight size={15} />
-          </a>
-        </nav>
-        <span className={s.mode}>
-          <Database size={15} />
-          Prototipe · Data simulasi
-        </span>
+        <button className={s.area} onClick={() => open("coverage")} aria-haspopup="dialog">
+          Bali <span>/</span> Tukad Badung <ChevronDown size={16} />
+        </button>
+        <span className={s.mode}>Simulasi</span>
+        <Link className={s.public} href="/command-center?mode=live">
+          Mode API nyata
+        </Link>
+        <Link className={s.public} href="/master-data">
+          Master data
+        </Link>
+        <a
+          className={s.public}
+          href="/status/tukad-badung-gajah-mada"
+          target="_blank"
+          rel="noopener"
+        >
+          Status publik <ArrowUpRight size={16} />
+        </a>
         <button type="button" className={s.help} aria-label="Panduan" onClick={() => open("guide")}>
           <CircleHelp size={19} />
           <span>Panduan</span>
         </button>
-        <span className={s.person}>
-          <UserRound size={17} /> Koordinator
-        </span>
       </header>
       <div className={s.context}>
+        <button
+          className={s.foldLeft}
+          aria-label="Panel jaringan"
+          aria-expanded={left}
+          title="Panel jaringan"
+          onClick={() => setLeft(!left)}
+        >
+          <PanelLeft size={20} />
+        </button>
         <h1>
-          <MapPinned size={23} />
-          {network.name}
+          <button
+            className={s.choose}
+            title="Pilih lokasi"
+            aria-haspopup="dialog"
+            onClick={() => open("list")}
+          >
+            {gate ? gate.id + " · " + gate.name : segment.name}
+            <ChevronDown size={18} />
+          </button>
         </h1>
+        <div className={s.switcher} role="group" aria-label="Jenis peta">
+          <button aria-pressed={!city} onClick={() => setCity(false)}>
+            <Workflow size={16} />
+            Skema
+          </button>
+          <button aria-pressed={city} onClick={() => setCity(true)}>
+            <MapIcon size={16} />
+            Wilayah
+          </button>
+        </div>
         <div className={s.summary}>
           <span>
             <CloudRain size={19} />
-            Hulu <strong>{slot.rain == null ? "—" : slot.rain + " mm/jam"}</strong>
+            Hujan hulu <strong>{slot.rain == null ? "—" : slot.rain + " mm/jam"}</strong>
           </span>
           <span>
             <CalendarDays size={17} />
             {formatDate(timestamp)} <strong>{time} WITA</strong>
           </span>
         </div>
+        <button
+          className={s.foldRight}
+          title="Panel rincian"
+          aria-label="Panel rincian"
+          aria-expanded={right}
+          onClick={() => setRight(!right)}
+        >
+          <PanelRight size={20} />
+        </button>
       </div>
       <main id="pusat" className={s.workspace}>
         <aside className={s.operations} aria-label="Operasi">
-          <Risk network={network} plan={plan} onStart={start} onPeak={peakView} />
+          <Risk
+            network={network}
+            plan={plan}
+            active={right && panel === "plan"}
+            onStart={start}
+            onPeak={peakView}
+          />
           <NetworkList {...shared} />
         </aside>
-        <div className={s.compact}>
-          <button type="button" className={s.alert} onClick={peakView}>
-            <TriangleAlert size={18} />
-            {unavailable ? "Periksa data" : "Hujan lebat di hulu"}
-            <span>{unavailable ? "Data belum siap" : "15.00–17.00 WITA"}</span>
+        <div className={s.compact} data-incomplete={unavailable}>
+          {unavailable ? (
+            <p role="status">
+              {network.stale ? "Data kedaluwarsa" : "Prakiraan tidak lengkap"}. Rencana belum bisa
+              disusun.
+            </p>
+          ) : (
+            <button className={s.alert} onClick={peakView}>
+              <TriangleAlert size={16} />
+              Risiko hilir · Gajah Mada <span>15.00–17.00</span>
+            </button>
+          )}
+          <button type="button" className={s.primary} onClick={start} disabled={unavailable}>
+            {plan ? "Buka rencana" : "Susun rencana AI"} <ArrowRight size={17} />
           </button>
-          <div>
-            <button type="button" className={s.showList} onClick={() => open("list")}>
-              <List size={17} /> Jaringan
-            </button>
-            <button type="button" className={s.primary} onClick={start} disabled={unavailable}>
-              {plan ? planLabel[plan.status] : "Susun rencana AI"}
-              <ArrowRight size={17} />
-            </button>
-          </div>
         </div>
         <div className={s.atlas}>
           {comparing && (
@@ -250,7 +375,8 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
               </button>
             </div>
           )}
-          <CorridorMap
+          <MapView
+            onFallback={() => setCity(false)}
             ref={map}
             network={network}
             slot={slot}
@@ -260,6 +386,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
             onExpand={() => setExpanded(!expanded)}
           />
           <Timeline
+            baseline={comparing && proposed ? network.baseline : undefined}
             slots={slots}
             selected={index}
             segment={segment}
@@ -271,7 +398,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
             }}
           />
         </div>
-        <aside className={s.decision} aria-label="Rincian dan keputusan" ref={aside}>
+        <aside className={s.decision} aria-label="Rincian dan keputusan" ref={aside} tabIndex={-1}>
           {plan && (
             <div className={s.panelTabs}>
               <button
@@ -290,11 +417,39 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
               </button>
             </div>
           )}
-          {plan && panel === "plan" ? (
+          {panel === "plan" && !plan ? (
+            <div className={s.intro}>
+              <h2>Rencana air Tukad Badung</h2>
+              <p>
+                Anda sedang melihat {segment.name}. AI meninjau seluruh jaringan, dari sawah di hulu
+                hingga kawasan perdagangan Gajah Mada di hilir.
+              </p>
+              <Risk
+                network={network}
+                plan={null}
+                onStart={start}
+                onPeak={() => {
+                  peakView();
+                  if (window.innerWidth < 1024) navigate("peta");
+                }}
+              />
+              <p>
+                Simulasi ini memakai contoh jadwal. Koordinator meninjau usulan, lalu petugas
+                memeriksa kesiapan pintu air.
+              </p>
+            </div>
+          ) : plan && panel === "plan" ? (
             <Workbench
+              segment={segment}
               network={network}
               plan={plan}
               timestamp={timestamp}
+              onInspect={(index) => {
+                seek(index);
+                setSelected("hilir");
+                map.current?.locate("hilir");
+                if (window.innerWidth < 1024) navigate("peta");
+              }}
               onAction={dispatch}
               onPause={() => setPlaying(false)}
             />
@@ -313,27 +468,73 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
           <Info size={14} />
           Model ilustratif, bukan peringatan resmi
         </span>
-        <a href="/status/tukad-badung" target="_blank" rel="noopener">
-          Status publik <ArrowUpRight size={14} />
-        </a>
       </footer>
-      <dialog ref={dialog} className={s.dialog} aria-labelledby="overlay-title">
+      <nav aria-label="Menu ponsel" className={s.dock}>
+        <button
+          aria-current={view === "peta" ? "page" : undefined}
+          onClick={() => navigate("peta")}
+        >
+          <MapIcon />
+          Peta
+        </button>
+        <button
+          aria-current={view === "lokasi" ? "page" : undefined}
+          onClick={() => showAside("detail")}
+        >
+          <ScanSearch />
+          Rincian
+        </button>
+        <button
+          aria-current={view === "rencana" ? "page" : undefined}
+          onClick={() => showAside("plan")}
+        >
+          <ClipboardList />
+          Rencana AI
+        </button>
+      </nav>
+      <dialog
+        onClose={() => {
+          if (dialogView === "coverage") setDialogView("guide");
+        }}
+        ref={dialog}
+        className={s.dialog}
+        aria-labelledby="overlay-title"
+      >
         <div className={s.dialogTitle}>
           <h2 id="overlay-title">{title}</h2>
           <button type="button" aria-label="Tutup" onClick={() => dialog.current?.close()}>
             <X size={20} />
           </button>
         </div>
-        {dialogView === "guide" ? (
+        {dialogView === "coverage" ? (
+          <div className={s.intro}>
+            <BaliOverview />
+            <Link href={"/bali?lokasi=" + encodeURIComponent(segment.id) + "&jam=" + index}>
+              Buka peta Bali dan akses wilayah
+            </Link>{" "}
+            <p>Saat ini simulasi tersedia untuk satu jaringan air di Denpasar.</p>
+            <button type="button" className={s.corridor} onClick={() => open("list")}>
+              Tukad Badung · Denpasar <ArrowRight size={18} />
+            </button>
+            <p>
+              Pilih salah satu dari lima saluran atau empat pintu air. Sawah berada di hulu dan zona
+              penyangga. Gajah Mada adalah kawasan perdagangan di hilir.
+            </p>
+            <a href="/status/tukad-badung-gajah-mada" target="_blank" rel="noopener">
+              Status publik Tukad Badung ↗
+            </a>
+          </div>
+        ) : dialogView === "guide" ? (
           <Guide />
         ) : dialogView === "list" ? (
           <NetworkList {...shared} />
         ) : (
           <div className={s.schedule}>
             <p>
-              {formatDate(timestamp)} · {comparing && proposed ? planName : "Baseline"} · Simulasi
+              {formatDate(timestamp)} · {comparing && proposed ? planName : "Jadwal awal"} ·
+              Simulasi
             </p>
-            <p>Pilih jam untuk memeriksa jaringan.</p>
+            <p>Pilih jam untuk melihat kondisi pada peta.</p>
             <div>
               {slots.map((item, i) => (
                 <button
@@ -343,6 +544,7 @@ function Workspace({ network, gateway }: { network: Network; gateway: MockGatewa
                   onClick={() => {
                     seek(i);
                     dialog.current?.close();
+                    if (window.innerWidth < 1024) navigate("peta");
                   }}
                 >
                   {formatTime(item.timestamp)}

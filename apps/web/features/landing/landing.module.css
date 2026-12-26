@@ -1,5 +1,5 @@
 .page {
-  --paper: #fcf8ef;
+  --paper: var(--field-paper);
   --gutter: clamp(24px, 5.5vw, 80px);
   background: var(--paper);
   font-size: 16px;
@@ -18,7 +18,7 @@
     500 clamp(46px, 5.55vw, 84px)/1 "Newsreader Variable",
     Georgia,
     serif;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.036em;
   font-optical-sizing: auto;
   color: var(--text);
 }
@@ -300,7 +300,7 @@
   color: inherit;
 }
 .story em {
-  color: #b1ddcb;
+  color: var(--foam);
 }
 .story .frame {
   padding-bottom: 24px;
@@ -695,4 +695,9 @@
   :global(html):has(.page) {
     scroll-behavior: smooth;
   }
+}
+.demoError {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--limit);
 }

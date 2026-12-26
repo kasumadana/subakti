@@ -6,7 +6,7 @@ import ast
 import sys
 from pathlib import Path
 
-from subakti_api.planning.contracts import DraftWriterPort
+from subakti_api.planning.ports import DraftWriterPort
 
 PLANNING_PKG = "subakti_api.planning"
 PLANNING_DIR = Path(__file__).resolve().parents[2] / "src" / "subakti_api" / "planning"

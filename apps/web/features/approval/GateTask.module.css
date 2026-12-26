@@ -1,0 +1,70 @@
+.task {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  line-height: 1.45;
+}
+.task p {
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+.task .hour,
+.task dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hour {
+  background: var(--surface-selected);
+  padding: 16px 12px;
+  border-left: 3px solid var(--brand);
+  color: var(--brand);
+}
+.hour strong {
+  font-size: 19px;
+}
+.task details {
+  border-bottom: 1px solid var(--border);
+}
+.task summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 8px 0;
+  color: var(--brand);
+  font-weight: 600;
+}
+.task dl {
+  display: block;
+  margin: 0 0 12px;
+  max-height: 28dvh;
+  overflow: auto;
+}
+.task dl div {
+  padding: 6px 12px;
+  flex-direction: row;
+}
+.task [aria-current] {
+  background: var(--surface-selected);
+}
+.task button {
+  font-weight: 600;
+  min-height: 46px;
+  border-radius: var(--radius-md);
+  color: var(--brand);
+}
+.task .confirm {
+  background: var(--brand);
+  color: white;
+}
+.task .warn,
+.task .danger {
+  color: var(--danger);
+}
+.task .danger {
+  border: 1px solid;
+}
+.task button:hover {
+  text-decoration: underline;
+}

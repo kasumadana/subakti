@@ -1,4 +1,8 @@
 :root {
+  --deep-water: #103f48;
+  --foam: #a8e2ce;
+  --mist: #e1f1f0;
+  --field-paper: #fbfaf4;
   color-scheme: light;
   --bg: #f5f3ec;
   --surface: #fffefa;

@@ -63,15 +63,40 @@ for (const [width, height] of [
 }
 
 test("the demo connects the agent preview to a human decision", async ({ page }) => {
+  await page.route("**/api/v1/public/corridors/tukad-badung-gajah-mada", async (route) => {
+    await route.fulfill({
+      json: {
+        schemaVersion: "0.3.0",
+        corridor: {
+          name: "Tukad Badung — Gajah Mada",
+          publicSlug: "tukad-badung-gajah-mada",
+          timezone: "Asia/Makassar",
+        },
+        publicationState: "UNPUBLISHED",
+        versionNumber: null,
+        effectiveFrom: null,
+        publishedAt: null,
+        source: "SYNTHETIC_DEMO_FIXTURE",
+        executionKind: "NONE",
+        freshness: "UNKNOWN",
+        modelStatus: { code: "UNPUBLISHED", note: "Belum ada jadwal final untuk koridor ini." },
+        geometryMode: "SCHEMATIC_ONLY",
+        schedule: null,
+        curatedSummary: null,
+        usageNotice: "Hanya untuk informasi demonstrasi.",
+      },
+    });
+  });
   await page.goto("/");
   await page.getByRole("link", { name: "Buka demo" }).click();
+  await page.getByRole("link", { name: "Buka pusat kendali" }).click();
   await page.getByRole("button", { name: "Susun rencana AI" }).click();
   await expect(page.getByRole("heading", { name: "Jejak simulasi agen AI" })).toBeVisible();
   await expect(page.getByText(/tanpa menjalankan AI/)).toBeVisible();
   await page.getByRole("button", { name: "Tinjau draf", exact: true }).click();
-  await page.getByText("Perubahan di 2 petak sawah").click();
+  await expect(page.getByText("Perubahan di 2 petak sawah")).toBeVisible();
   await expect(page.getByText(/Tempek C.*Air berlebih → Kering/)).toBeVisible();
   await page.getByRole("link", { name: "Beranda Subakti" }).click();
   await page.locator("footer").getByRole("link", { name: "Status publik" }).click();
-  await expect(page.getByText("Belum ada jadwal final")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Belum ada jadwal final" })).toBeVisible();
 });

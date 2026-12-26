@@ -21,17 +21,17 @@ export default function PublicPreview() {
       </header>
       <main>
         <h1>
-          Tukad Badung — <span>Gajah Mada</span>
+          Tukad Badung, <span>Denpasar</span>
         </h1>
         <p className={styles.notice}>
           <Info size={18} />
           <span>
-            <strong>Prototipe · Data simulasi.</strong> Jangan gunakan informasi ini sebagai
+            <strong>Prototipe · Informasi publik.</strong> Jangan gunakan informasi ini sebagai
             peringatan resmi atau panduan pengoperasian pintu air. Ikuti informasi BPBD dan BMKG
             untuk kondisi nyata.
           </span>
         </p>
-        <Preview />
+        <Preview slug="tukad-badung" />
       </main>
     </div>
   );

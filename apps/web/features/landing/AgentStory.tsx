@@ -13,7 +13,7 @@ const phases = [
   ],
   [
     "Agen menyiapkan usulan",
-    "Agen meminta alat optimasi menyusun jadwal pintu air sesuai kebutuhan sawah di zona hulu/penyangga (bila ada pada koridor) dan kapasitas saluran hilir perkotaan. Alat lain memeriksa hasilnya.",
+    "Di Tukad Badung, agen membandingkan kebutuhan air sawah di hulu dengan daya tampung saluran di kawasan niaga Gajah Mada. Usulan diperiksa ulang sebelum diajukan.",
   ],
   [
     "Koordinator memutuskan",
@@ -23,9 +23,11 @@ const phases = [
 
 export function AgentStory({
   network,
+  demo,
   proposedLoads,
 }: {
   network: Network;
+  demo: string;
   proposedLoads: ProposedLoad[];
 }) {
   const [active, setActive] = useState(1);
@@ -120,8 +122,8 @@ export function AgentStory({
         </figure>
       </div>
       <div className={s.tryDemo}>
-        <Link className={s.primary} href="/command-center">
-          Coba pusat kendali <ArrowRight size={19} />
+        <Link className={s.primary} href={demo}>
+          Pilih jaringan air <ArrowRight size={19} />
         </Link>
         <p>Demo memakai skenario tetap. Agen AI dan alat optimasi belum terhubung.</p>
       </div>
