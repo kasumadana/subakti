@@ -40,3 +40,6 @@ src = ["src", "migrations", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.vercel]
+entrypoint = "app:app"
