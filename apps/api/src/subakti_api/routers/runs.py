@@ -15,7 +15,7 @@ from subakti_api.services.auth_service import AuthenticatedSession
 from subakti_api.services.run_service import (
     _load_scoped_run,
     create_run_record,
-    execute_run_job,
+    dispatch_run_job,
     get_run_detail,
     list_runs,
     stream_run_events,
@@ -43,7 +43,7 @@ def start_agent_run(
     response.headers["Cache-Control"] = "private, no-store"
     accepted, job = create_run_record(db, session=session, req=req)
     if job is not None:
-        background_tasks.add_task(execute_run_job, db.get_bind(), job)
+        dispatch_run_job(background_tasks, db.get_bind(), job)
     return accepted
 
 

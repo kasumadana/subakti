@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +14,7 @@ class Settings(BaseSettings):
     auth_cookie_samesite: str = "lax"
     auth_session_ttl_minutes: int = 480
     demo_login_enabled: bool = True
+    run_execution_mode: Literal["background", "inline"] = "background"
     open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
     open_meteo_timeout_seconds: float = 8.0
     weather_stale_threshold_minutes: int = 90

@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 import ortools
+from fastapi import BackgroundTasks
 from fastapi.sse import ServerSentEvent
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from subakti_api.auth.dependencies import ensure_corridor_access
+from subakti_api.config import settings
 from subakti_api.errors import ApiError
 from subakti_api.planning.agent_contracts import (
     Budget,
@@ -570,6 +572,18 @@ def execute_run_job(engine: Engine, job: dict[str, Any]) -> None:
             db.rollback()
     finally:
         db.close()
+
+
+def dispatch_run_job(
+    background_tasks: BackgroundTasks,
+    engine: Engine,
+    job: dict[str, Any],
+) -> None:
+    """Run agent graph inline in serverless deployments or via FastAPI BackgroundTasks."""
+    if settings.run_execution_mode == "inline":
+        execute_run_job(engine, job)
+        return
+    background_tasks.add_task(execute_run_job, engine, job)
 
 
 def resume_graph_decision(

@@ -25,7 +25,7 @@ from subakti_api.services.draft_service import (
     record_gate_readiness,
     reject_draft,
 )
-from subakti_api.services.run_service import execute_run_job
+from subakti_api.services.run_service import dispatch_run_job
 
 CurrentSession = Annotated[AuthenticatedSession, Depends(get_current_session)]
 
@@ -155,5 +155,5 @@ def post_gate_readiness(
         correlation_id=get_correlation_id(request),
     )
     if replan_job is not None:
-        background_tasks.add_task(execute_run_job, db.get_bind(), replan_job)
+        dispatch_run_job(background_tasks, db.get_bind(), replan_job)
     return result
