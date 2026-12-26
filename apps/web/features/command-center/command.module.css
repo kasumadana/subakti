@@ -1323,3 +1323,51 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
+.sandboxBox {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.sandboxTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.sandboxSelect {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+.sandboxChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+.sandboxCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sandboxReset {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sandboxReset:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
