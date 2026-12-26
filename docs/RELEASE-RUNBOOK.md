@@ -58,28 +58,35 @@ Panitia menyebut pemeliharaan seperti memulai ulang layanan, menerapkan ulang co
 
 Tunjuk pemeriksa harian dan pengganti untuk akses demo, kuota, sertifikat, URL video dan QR sampai setidaknya 19 Januari 2027 pukul 23.59 WIB. Catat waktu, hasil dan tindak lanjut pada catatan operasional privat, tanpa mengubah karya yang dibekukan. Saat final, gunakan prosedur pemulihan dua menit dan video cadangan sesuai [ketentuan lomba](COMPETITION.md).
 
-## 6. Checklist deployment produksi (T-12)
+## 6. Deployment produksi aktif (T-12, 100% gratis)
 
-Konfigurasi target untuk **Railway / Render** (`apps/api` + PostgreSQL 16 terkelola) dan **Vercel** (`apps/web` dengan same-origin rewrite `/api/:path*`).
+Aplikasi berjalan pada arsitektur satu origin **Vercel Hobby Services** (wilayah `sin1`, Singapura, *Fluid Compute*) dengan basis data terkelola **Neon PostgreSQL 16** (wilayah `aws-ap-southeast-1`, Singapura):
+
+- **URL produksi publik:** `https://subakti.vercel.app`
+- **URL QR publik anonim:** `https://subakti.vercel.app/status/tukad-badung-gajah-mada`
+- **Konfigurasi monorepo:** `vercel.json` di root repo menjalankan dua service atomik (`frontend`: `apps/web` Next.js 16.5.1, `backend`: `apps/api` FastAPI via `app:app`) dengan rewrite top-level `/api/(.*)` dan `/healthz` ke `backend`, sisanya ke `frontend`.
+- **Akses publik:** *Deployment Protection* (`ssoProtection` / `passwordProtection`) dinonaktifkan agar juri dan pemindai QR dapat membuka `/` serta `/status/tukad-badung-gajah-mada` tanpa login Vercel.
 
 ### Variabel lingkungan (tanpa nilai rahasia)
 
-- **Backend (`apps/api`):** `APP_ENV=production`, `DATABASE_URL`, `CORS_ALLOWED_ORIGINS` (origin HTTPS frontend), `AUTH_COOKIE_NAME=subakti_session`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAMESITE=lax`, `AUTH_SESSION_TTL_MINUTES=480`, `DEMO_LOGIN_ENABLED=true`, `OPEN_METEO_BASE_URL`, `OPEN_METEO_TIMEOUT_SECONDS=8.0`, `WEATHER_STALE_THRESHOLD_MINUTES=90`, `GEMINI_API_KEY` (opsional; tanpa kunci memakai fallback deterministik), `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_BASE_URL`, `GEMINI_TIMEOUT_SECONDS=10.0`.
-- **Frontend (`apps/web`):** `SUBAKTI_API_ORIGIN` (origin HTTPS backend tanpa path, dipakai `next.config.ts` untuk `rewrites`).
+- **Backend (`apps/api`, disetel pada proyek Vercel `subakti`):** `APP_ENV=production`, `DATABASE_URL` (*sensitive*, Neon PostgreSQL `postgresql+psycopg://...` dengan `sslmode=require`), `CORS_ALLOWED_ORIGINS=https://subakti.vercel.app`, `AUTH_COOKIE_NAME=subakti_session`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAMESITE=lax`, `AUTH_SESSION_TTL_MINUTES=480`, `DEMO_LOGIN_ENABLED=true`, `RUN_EXECUTION_MODE=inline` (menjamin *agent run events* & draf tersimpan sebelum SSE terhubung di lingkungan *serverless*), `OPEN_METEO_BASE_URL`, `OPEN_METEO_TIMEOUT_SECONDS=8.0`, `WEATHER_STALE_THRESHOLD_MINUTES=90`, `GEMINI_API_KEY` (opsional; tanpa kunci memakai fallback deterministik), `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_BASE_URL`, `GEMINI_TIMEOUT_SECONDS=10.0`.
+- **Build (`apps/web`):** `HUSKY=0` (mencegah hook `prepare` menyentuh git saat build Vercel). Untuk pengembangan lokal / container terpisah, `SUBAKTI_API_ORIGIN` tetap tersedia di `next.config.ts`.
 
-### Urutan rilis
+### Urutan rilis & verifikasi
 
-1. Buat PostgreSQL 16 terkelola dan aktifkan `DATABASE_URL` di layanan backend.
+1. Buat proyek Neon PostgreSQL 16 baru (`aws-ap-southeast-1`) dan simpan `DATABASE_URL` sebagai variabel *sensitive* di Vercel.
 2. Jalankan migrasi dan seed demo idempotent:
    ```sh
    cd apps/api
    alembic upgrade head
    python -m migrations.seeds.demo_hujan_hulu
    ```
-3. Build dan jalankan `apps/api/Dockerfile` (verifikasi `/healthz` mengembalikan `{"status":"ok"}`).
-4. Deploy `apps/web` di Vercel dengan `SUBAKTI_API_ORIGIN` mengarah ke URL HTTPS backend.
-5. Verifikasi dari jendela *incognito* tanpa login:
+3. Sinkronkan `develop` → `main` (PR `#36`), lalu deploy melalui Vercel Services (`sin1`).
+4. Verifikasi dari jendela *incognito* / browser bersih tanpa login:
+   - `/healthz` mengembalikan `{"status":"ok","env":"production"}`.
    - `/` memuat normal dan tombol **Masuk Mode Demo** membuka `/command-center?mode=live`.
-   - Tidak ada galat CORS, `401` tak terduga, atau buffering/timeout SSE (`X-Accel-Buffering: no`, `Cache-Control: private, no-cache, no-transform`).
-   - Rute QR publik `/status/tukad-badung-gajah-mada` langsung menampilkan proyeksi `PUBLISHED` (atau `UNPUBLISHED` jujur bila belum ada final operasional).
-   - Uji `POST /api/v1/sandbox/sessions` → jalankan skenario → `POST /api/v1/sandbox/sessions/current/reset` tanpa memengaruhi publikasi operasional maupun `audit_events`.
+   - Tidak ada galat CORS, `401`, `5xx`, atau buffering/timeout SSE (`X-Accel-Buffering: no`, `Cache-Control: no-cache, private, no-cache, no-transform`).
+   - Rute QR publik `/status/tukad-badung-gajah-mada` langsung menampilkan proyeksi `PUBLISHED` (`0.3.0`, `SYNTHETIC_DEMO_FIXTURE`) tanpa login.
+   - Uji `POST /api/v1/sandbox/sessions` → skenario `3.0×` (`NO_VALID_PLAN`/`INFEASIBLE_CAPACITY`) → `POST /api/v1/sandbox/sessions/current/reset` dengan `{}` tanpa memengaruhi publikasi publik maupun `audit_events`.
+
+> Catatan: `apps/api/Dockerfile` tetap tersedia bila tim suatu saat ingin menjalankan backend pada VPS atau container terkelola (dengan `RUN_EXECUTION_MODE=background`).
