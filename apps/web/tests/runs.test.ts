@@ -1,7 +1,12 @@
 import { expect, it, vi } from "vitest";
 import type { CorridorSnapshotResponse } from "../services/corridors";
 import { draftToPlan, snapshotToNetwork } from "../services/live-adapter";
-import { patchDraft, startAgentRun, type DraftDetailResponse } from "../services/runs";
+import {
+  openRunStream,
+  patchDraft,
+  startAgentRun,
+  type DraftDetailResponse,
+} from "../services/runs";
 
 const slots = Array.from({ length: 24 }, (_, hour) => {
   const iso = (h: number) =>
@@ -166,6 +171,88 @@ it("maps BE-04 draft status, locks, violations, metrics, and rationales", () => 
   expect(plan.issue).toContain("GRID_VIOLATION");
   expect(plan.impactMetrics?.jainProposed.value).toBe("0.95");
   expect(plan.rationales?.[0].gateId).toBe("T-04");
+
+  const withMissingDelta = draftToPlan(
+    {
+      ...draft,
+      planStatus: "REJECTED",
+      validationStatus: "VALID",
+      violations: [],
+      readiness: [
+        {
+          id: "rd_1",
+          gateId: "T-04",
+          state: "PENDING",
+          reportedBy: null,
+          issueType: null,
+          note: null,
+          reportedAt: slots[14].slotStart,
+          isEffective: true,
+        },
+      ],
+      impactMetrics: {
+        status: "AVAILABLE",
+        reason: null,
+        zonePeaks: [{ zoneId: "hilir", baselinePct: "132.0", proposedPct: "100.0" }],
+      },
+    },
+    network.baseline,
+    [],
+    "tukad-badung-gajah-mada",
+  );
+  expect(withMissingDelta.status).toBe("invalid");
+  expect(withMissingDelta.issue).toContain("ditolak");
+  expect(withMissingDelta.requiredGates).toEqual(["T-04"]);
+  expect(withMissingDelta.publicSlug).toBe("tukad-badung-gajah-mada");
+  expect(withMissingDelta.impactMetrics?.zonePeaks[0].deltaPoints).toBe("—");
+});
+
+it("deduplicates SSE frames by seq and reports sequence gaps", () => {
+  const listeners = new Map<string, (ev: MessageEvent<string>) => void>();
+  class FakeEventSource {
+    closed = false;
+    onerror: (() => void) | null = null;
+    constructor() {}
+    addEventListener(type: string, cb: (ev: MessageEvent<string>) => void) {
+      listeners.set(type, cb);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  vi.stubGlobal("EventSource", FakeEventSource);
+
+  const seen: number[] = [];
+  const gaps: number[] = [];
+  const close = openRunStream("run_sse_1", {
+    onEvent: (ev) => seen.push(ev.seq),
+    onGap: (seq) => gaps.push(seq),
+  });
+
+  const emit = (type: string, seq: number) =>
+    listeners.get(type)?.({
+      data: JSON.stringify({
+        seq,
+        eventType: type,
+        kind: "TOOL",
+        name: type,
+        status: "OK",
+        summary: `ev ${seq}`,
+        durationMs: 0,
+        createdAt: slots[14].slotStart,
+        data: {},
+      }),
+    } as MessageEvent<string>);
+
+  emit("run_started", 1);
+  emit("tool_step", 1); // duplicate ignored
+  emit("tool_step", 3); // gap (expected 2)
+  emit("run_finished", 4);
+  close();
+
+  expect(seen).toEqual([1, 3, 4]);
+  expect(gaps).toEqual([3]);
+  vi.unstubAllGlobals();
 });
 
 it("sends BE-04 run/patch contracts and surfaces 409 REVISION_CONFLICT", async () => {

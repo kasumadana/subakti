@@ -226,6 +226,10 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
 
 function Readiness({ plan, timestamp, network, report }: Props & { report: (id: string) => void }) {
   const slot = plan.proposed.find((item) => item.timestamp === timestamp);
+  const visibleGates =
+    plan.live && plan.requiredGates?.length
+      ? network.gates.filter((g) => plan.requiredGates!.includes(g.id) || plan.blocked === g.id)
+      : network.gates;
   return (
     <>
       <p>Jadwal disetujui. Tunggu laporan penjaga.</p>
@@ -233,7 +237,7 @@ function Readiness({ plan, timestamp, network, report }: Props & { report: (id: 
         Buka tugas untuk mencoba peran penjaga. Setiap penjaga hanya melihat jadwal pintunya.
       </p>
       <ul className={styles.readiness}>
-        {network.gates.map(({ id, name }) => (
+        {visibleGates.map(({ id, name }) => (
           <li key={id} className={styles.row}>
             <span className={styles.gateName}>
               <strong>
@@ -274,7 +278,11 @@ export function Workbench(props: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   const phase = plan.status === "invalid" ? "draft" : plan.status;
   const reviewing = phase === "running" || phase === "replanning";
-  const count = network.gates.filter((gate) => gate.id !== plan.blocked).length;
+  const count =
+    plan.live && plan.requiredGates?.length
+      ? plan.requiredGates.length
+      : network.gates.filter((gate) => gate.id !== plan.blocked).length;
+  const publicHref = `/status/${encodeURIComponent(plan.publicSlug ?? "tukad-badung-gajah-mada")}`;
   const headings = {
     running: plan.live ? "Jejak agen AI (SSE nyata)" : "Jejak simulasi agen AI",
     replanning: "Rencana perlu diubah",
@@ -438,12 +446,7 @@ export function Workbench(props: Props) {
           {phase === "final" && (
             <div className={styles.finalActions}>
               {!plan.issue && (
-                <Link
-                  className={styles.primary}
-                  href="/status/tukad-badung-gajah-mada"
-                  target="_blank"
-                  rel="noopener"
-                >
+                <Link className={styles.primary} href={publicHref} target="_blank" rel="noopener">
                   Lihat status publik <ExternalLink size={16} />
                   <span className="sr-only"> di tab baru</span>
                 </Link>

@@ -129,7 +129,7 @@ export function Landing({
                 </a>
               </div>
               {demoError && (
-                <p role="alert" style={{ marginTop: 12, fontSize: 14, color: "var(--limit)" }}>
+                <p role="alert" className={s.demoError}>
                   {demoError}
                 </p>
               )}

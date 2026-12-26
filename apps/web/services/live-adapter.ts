@@ -49,7 +49,7 @@ function parseImpactMetrics(raw: Record<string, unknown> | null): PlanImpactMetr
         deltaPoints:
           typeof p.deltaPoints === "string" || typeof p.deltaPoints === "number"
             ? p.deltaPoints
-            : "0",
+            : "—",
       };
     }),
     jainBaseline: asMetric(raw.jainBaseline),
@@ -131,7 +131,12 @@ export function snapshotToNetwork(snapshot: CorridorSnapshotResponse): Network {
 }
 
 /** Map BE-04 `DraftDetailResponse` into the Atlas Tata Air `Plan` view model. */
-export function draftToPlan(draft: DraftDetailResponse, baseline: Slot[], trace: string[]): Plan {
+export function draftToPlan(
+  draft: DraftDetailResponse,
+  baseline: Slot[],
+  trace: string[],
+  publicSlug?: string,
+): Plan {
   const bySlot = new Map<string, Record<string, number>>();
   const locked: string[] = [];
   for (const a of draft.allocations) {
@@ -140,7 +145,10 @@ export function draftToPlan(draft: DraftDetailResponse, baseline: Slot[], trace:
     const row = bySlot.get(key) ?? {};
     row[a.gateId] = a.openingPct;
     bySlot.set(key, row);
-    if (a.isLocked) locked.push(lockKey(a.gateId, a.slotStart));
+    if (a.isLocked) {
+      const matched = baseline.find((b) => Date.parse(b.timestamp) === ms);
+      locked.push(lockKey(a.gateId, matched ? matched.timestamp : a.slotStart));
+    }
   }
 
   const proposed: Slot[] = baseline.map((base) => {
@@ -155,15 +163,6 @@ export function draftToPlan(draft: DraftDetailResponse, baseline: Slot[], trace:
     };
   });
 
-  // Also ensure lock keys align with baseline slot timestamps used by Workbench.
-  const lockedAligned: string[] = [];
-  for (const a of draft.allocations) {
-    if (!a.isLocked) continue;
-    const ms = Date.parse(a.slotStart);
-    const matched = baseline.find((b) => Date.parse(b.timestamp) === ms);
-    lockedAligned.push(lockKey(a.gateId, matched ? matched.timestamp : a.slotStart));
-  }
-
   const status: Plan["status"] =
     draft.planStatus === "FINAL"
       ? "final"
@@ -171,19 +170,24 @@ export function draftToPlan(draft: DraftDetailResponse, baseline: Slot[], trace:
         ? "pending"
         : draft.planStatus === "SUPERSEDED"
           ? "replanning"
-          : draft.validationStatus !== "VALID"
+          : draft.planStatus === "REJECTED"
             ? "invalid"
-            : "draft";
+            : draft.validationStatus !== "VALID"
+              ? "invalid"
+              : "draft";
 
   const ready = draft.readiness.filter((r) => r.state === "READY").map((r) => r.gateId);
   const blocked = draft.readiness.find((r) => r.state === "BLOCKED")?.gateId ?? null;
+  const requiredGates = draft.readiness.length ? draft.readiness.map((r) => r.gateId) : undefined;
   const violations = parseViolations(draft.violations);
   const issue =
-    draft.validationStatus !== "VALID"
-      ? violations.length > 0
-        ? `Validasi server gagal (${Array.from(new Set(violations.map((v) => v.code))).join(", ")}).`
-        : "Validasi server belum lolos. Perbaiki bukaan sebelum menyetujui."
-      : null;
+    draft.planStatus === "REJECTED"
+      ? "Draf ini telah ditolak koordinator dan tidak dapat disetujui."
+      : draft.validationStatus !== "VALID"
+        ? violations.length > 0
+          ? `Validasi server gagal (${Array.from(new Set(violations.map((v) => v.code))).join(", ")}).`
+          : "Validasi server belum lolos. Perbaiki bukaan sebelum menyetujui."
+        : null;
 
   return {
     version: draft.versionNumber,
@@ -192,7 +196,7 @@ export function draftToPlan(draft: DraftDetailResponse, baseline: Slot[], trace:
     proposed,
     ready,
     blocked,
-    locked: lockedAligned.length ? lockedAligned : locked,
+    locked,
     trace,
     issue,
     live: true,
@@ -204,5 +208,7 @@ export function draftToPlan(draft: DraftDetailResponse, baseline: Slot[], trace:
     impactMetrics: parseImpactMetrics(draft.impactMetrics),
     rationales: parseRationales(draft.rationales),
     violations,
+    requiredGates,
+    publicSlug,
   };
 }

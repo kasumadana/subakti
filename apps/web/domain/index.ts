@@ -90,6 +90,8 @@ export interface Plan {
   impactMetrics?: PlanImpactMetrics | null;
   rationales?: PlanRationale[];
   violations?: PlanViolation[];
+  requiredGates?: string[];
+  publicSlug?: string;
 }
 
 export type PlanAction =

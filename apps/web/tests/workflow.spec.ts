@@ -446,7 +446,12 @@ test("live mode connects demo login, SSE trace, metrics, 409 conflict, approve, 
   await page.route("**/api/v1/drafts?corridorId=cor-tukad-badung", async (route) => {
     await route.fulfill({ json: [] });
   });
+  let runIdemKey: string | null = null;
+  let approveIdemKey: string | null = null;
+  let readinessIdemKey: string | null = null;
   await page.route("**/api/v1/runs", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    runIdemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : null;
     await route.fulfill({
       status: 202,
       json: {
@@ -493,6 +498,8 @@ test("live mode connects demo login, SSE trace, metrics, 409 conflict, approve, 
     await route.fulfill({ json: makeDraft() });
   });
   await page.route("**/api/v1/drafts/ver_live_1/approve", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    approveIdemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : null;
     draftStatus = "APPROVED_PENDING_READINESS";
     readiness.push({
       id: "rd_1",
@@ -507,6 +514,8 @@ test("live mode connects demo login, SSE trace, metrics, 409 conflict, approve, 
     await route.fulfill({ json: makeDraft() });
   });
   await page.route("**/api/v1/drafts/ver_live_1/readiness", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    readinessIdemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : null;
     draftStatus = "FINAL";
     readiness[0] = { ...readiness[0], state: "READY" };
     await route.fulfill({
@@ -526,6 +535,9 @@ test("live mode connects demo login, SSE trace, metrics, 409 conflict, approve, 
   await page.getByRole("button", { name: "Buka tugas T-04" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Konfirmasi siap T-04" }).click();
   await expect(page.getByRole("heading", { name: "Jadwal final" })).toBeVisible();
+  expect(runIdemKey).toBeTruthy();
+  expect(approveIdemKey).toBeTruthy();
+  expect(readinessIdemKey).toBeTruthy();
 });
 
 test("live mode shows honest error when API is unreachable without mock fallback", async ({
@@ -539,7 +551,7 @@ test("live mode shows honest error when API is unreachable without mock fallback
   await expect(page.getByRole("button", { name: "Susun rencana AI" })).toHaveCount(0);
 });
 
-test("live mode escalates safely when agent finishes with INFEASIBLE and no draft", async ({
+test("live mode escalates safely when agent finishes with NO_VALID_PLAN and no draft", async ({
   page,
 }) => {
   const slotStart = (hour: number) =>
@@ -702,7 +714,7 @@ test("live mode escalates safely when agent finishes with INFEASIBLE and no draf
   await page.route("**/api/v1/runs/run_inf_1/stream", async (route) => {
     const body = [
       `id: 1\nevent: run_started\ndata: ${JSON.stringify({ seq: 1, eventType: "run_started", kind: "DECISION", name: "run_started", status: "OK", summary: "Proses agen dimulai untuk koridor cor-tukad-badung.", durationMs: 0, createdAt: slotStart(14), data: {} })}\n\n`,
-      `id: 2\nevent: run_finished\ndata: ${JSON.stringify({ seq: 2, eventType: "run_finished", kind: "DECISION", name: "run_finished", status: "STOPPED", summary: "Status proses: FAILED (INFEASIBLE).", durationMs: 0, createdAt: slotStart(14), data: { runStatus: "FAILED", outcome: "INFEASIBLE", reason: "NO_FEASIBLE_SCHEDULE" } })}\n\n`,
+      `id: 2\nevent: run_finished\ndata: ${JSON.stringify({ seq: 2, eventType: "run_finished", kind: "DECISION", name: "run_finished", status: "STOPPED", summary: "Status proses: FAILED (NO_VALID_PLAN).", durationMs: 0, createdAt: slotStart(14), data: { runStatus: "FAILED", outcome: "NO_VALID_PLAN", reason: "INFEASIBLE_CAPACITY" } })}\n\n`,
     ].join("");
     await route.fulfill({ status: 200, contentType: "text/event-stream", body });
   });
@@ -711,7 +723,7 @@ test("live mode escalates safely when agent finishes with INFEASIBLE and no draf
   await page.getByRole("button", { name: "Susun rencana AI" }).click();
   const alert = page.getByRole("complementary", { name: "Operasi" }).getByRole("alert");
   await expect(alert).toContainText(/tidak dapat menyusun jadwal yang layak/i);
-  await expect(alert).toContainText("NO_FEASIBLE_SCHEDULE");
+  await expect(alert).toContainText("INFEASIBLE_CAPACITY");
   await expect(page.getByRole("list", { name: "Jejak SSE langsung" })).toContainText(
     "Proses agen dimulai untuk koridor cor-tukad-badung.",
   );

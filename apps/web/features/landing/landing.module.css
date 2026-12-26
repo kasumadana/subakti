@@ -696,3 +696,8 @@
     scroll-behavior: smooth;
   }
 }
+.demoError {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--limit);
+}

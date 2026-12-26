@@ -1293,3 +1293,33 @@
     grid-template-rows: minmax(0, 1fr);
   }
 }
+.liveActions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.liveInstruction {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.liveNotice {
+  font-size: 13px;
+}
+.liveError {
+  font-size: 13px;
+  color: var(--limit);
+}
+.liveTrace {
+  font-size: 12px;
+  padding-left: 18px;
+}
+.corridorBadge {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}

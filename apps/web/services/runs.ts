@@ -135,6 +135,7 @@ export interface GateReadinessRequest {
   state: "READY" | "BLOCKED";
   issueType?: string | null;
   note?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface GateReadinessResponse {
@@ -181,18 +182,24 @@ export interface RunStreamHandlers {
   onEvent: (event: RunTraceEventOut) => void;
   onDraftCreated?: (versionId: string, revision: number) => void;
   onTerminal?: (event: RunTraceEventOut) => void;
+  onGap?: (receivedSeq: number) => void;
   onError?: () => void;
+  maxRetries?: number;
 }
 
 /**
  * Subscribe to BE-04 SSE run trace via native browser EventSource.
- * Closes automatically on terminal `run_finished` / `run_failed`.
+ * Deduplicates by `seq`, reports sequence gaps, caps reconnect retries,
+ * and closes automatically on terminal `run_finished` / `run_failed`.
  */
 export function openRunStream(runId: string, handlers: RunStreamHandlers): () => void {
   const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/stream`, {
     withCredentials: true,
   });
   let closed = false;
+  let lastSeq = 0;
+  let retries = 0;
+  const maxRetries = handlers.maxRetries ?? 3;
   const close = () => {
     if (closed) return;
     closed = true;
@@ -203,6 +210,12 @@ export function openRunStream(runId: string, handlers: RunStreamHandlers): () =>
     source.addEventListener(type, (raw) => {
       try {
         const parsed = JSON.parse((raw as MessageEvent<string>).data) as RunTraceEventOut;
+        if (typeof parsed.seq === "number") {
+          if (parsed.seq <= lastSeq) return;
+          if (parsed.seq > lastSeq + 1) handlers.onGap?.(parsed.seq);
+          lastSeq = parsed.seq;
+        }
+        retries = 0;
         handlers.onEvent(parsed);
         if (type === "draft_created" && typeof parsed.data?.versionId === "string") {
           handlers.onDraftCreated?.(
@@ -221,7 +234,12 @@ export function openRunStream(runId: string, handlers: RunStreamHandlers): () =>
   }
 
   source.onerror = () => {
-    if (!closed) handlers.onError?.();
+    if (closed) return;
+    retries += 1;
+    if (retries >= maxRetries) {
+      close();
+      handlers.onError?.();
+    }
   };
 
   return close;

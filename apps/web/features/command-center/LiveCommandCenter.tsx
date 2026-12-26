@@ -106,16 +106,18 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         );
       }
 
+      const activeSlug =
+        corridors.find((c) => c.corridorId === cid)?.publicSlug ?? snap.corridor.publicSlug;
       const drafts = await fetchDrafts(cid, signal).catch(() => []);
       if (signal?.aborted) return;
-      const latest = drafts[0];
+      const latest = drafts.find((d) => d.planStatus !== "REJECTED");
       if (latest) {
-        setPlan(draftToPlan(latest, mapped.baseline, []));
+        setPlan(draftToPlan(latest, mapped.baseline, [], activeSlug));
       } else {
         setPlan(null);
       }
     },
-    [hour, location],
+    [corridors, hour, location],
   );
 
   const init = useCallback(async (signal?: AbortSignal) => {
@@ -201,9 +203,11 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
             mapped.segments.find((z) => z.id === "hilir")?.id ?? mapped.segments[0]?.id ?? "",
           );
         }
+        const activeSlug = snap.corridor.publicSlug;
         const drafts = await fetchDrafts(corridorId, controller.signal).catch(() => []);
         if (controller.signal.aborted) return;
-        setPlan(drafts[0] ? draftToPlan(drafts[0], mapped.baseline, []) : null);
+        const latest = drafts.find((d) => d.planStatus !== "REJECTED");
+        setPlan(latest ? draftToPlan(latest, mapped.baseline, [], activeSlug) : null);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -258,18 +262,17 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
     }
   }
 
-  function followRunStream(runId: string, baseNetwork: Network) {
+  function followRunStream(runId: string, baseNetwork: Network, activeSlug: string) {
     stopStream();
     let createdVersionId: string | null = null;
     const lines: string[] = [];
     const NON_DRAFT_OUTCOMES = new Set([
-      "INFEASIBLE",
+      "NO_VALID_PLAN",
+      "DATA_UNAVAILABLE",
+      "BUDGET_EXHAUSTED",
+      "PROVIDER_UNAVAILABLE",
       "NEEDS_CLARIFICATION",
       "REFUSED",
-      "WEATHER_UNAVAILABLE",
-      "WEATHER_STALE",
-      "INSUFFICIENT_DATA",
-      "BUDGET_EXCEEDED",
       "MODEL_EXECUTION_FAILED",
     ]);
     setTrace([]);
@@ -285,6 +288,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
       issue: null,
       live: true,
       runId,
+      publicSlug: activeSlug,
     });
     setPanel("plan");
 
@@ -297,6 +301,19 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
           prev && prev.status === "running" ? { ...prev, trace: [...lines] } : prev,
         );
       },
+      onGap() {
+        fetchRunDetail(runId)
+          .then((detail) => {
+            if (!detail.trace.length) return;
+            const synced = detail.trace.map(
+              (ev) => ev.summary ?? `${ev.eventType} (${ev.status ?? "OK"})`,
+            );
+            lines.length = 0;
+            lines.push(...synced);
+            setTrace([...lines]);
+          })
+          .catch(() => {});
+      },
       onDraftCreated(versionId) {
         createdVersionId = versionId;
       },
@@ -306,7 +323,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         if (createdVersionId) {
           fetchDraftDetail(createdVersionId)
             .then((draft) => {
-              setPlan(draftToPlan(draft, baseNetwork.baseline, [...lines]));
+              setPlan(draftToPlan(draft, baseNetwork.baseline, [...lines], activeSlug));
               setProposed(true);
               setPanel("plan");
             })
@@ -323,9 +340,11 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
           setPanel("detail");
           const detail = reason ? ` (${reason})` : "";
           setError(
-            outcome === "INFEASIBLE"
+            outcome === "NO_VALID_PLAN"
               ? `Agen tidak dapat menyusun jadwal yang layak${detail}. Tidak ada draf tidak aman yang diterbitkan.`
-              : `Proses agen berhenti dengan status ${outcome ?? "FAILED"}${detail}. ${event.summary ?? "Tidak ada draf baru yang dibuat."}`,
+              : outcome === "DATA_UNAVAILABLE"
+                ? `Data prakiraan atau jaringan belum mencukupi${detail}. Optimasi ditahan.`
+                : `Proses agen berhenti dengan status ${outcome ?? "FAILED"}${detail}. ${event.summary ?? "Tidak ada draf baru yang dibuat."}`,
           );
           return;
         }
@@ -333,7 +352,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
           .then(async (detail) => {
             if (detail.draftVersionId) {
               const draft = await fetchDraftDetail(detail.draftVersionId);
-              setPlan(draftToPlan(draft, baseNetwork.baseline, [...lines]));
+              setPlan(draftToPlan(draft, baseNetwork.baseline, [...lines], activeSlug));
               setProposed(true);
               setPanel("plan");
             } else {
@@ -362,12 +381,15 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
     setBusy(true);
     setError(null);
     setNotice(null);
+    const activeSlug =
+      corridors.find((c) => c.corridorId === corridorId)?.publicSlug ?? "tukad-badung-gajah-mada";
     try {
       const accepted = await startAgentRun({
         corridorId,
         instruction: instruction.trim() || "Optimalkan bukaan pintu untuk menjaga kapasitas hilir.",
+        idempotencyKey: crypto.randomUUID(),
       });
-      followRunStream(accepted.runId, network);
+      followRunStream(accepted.runId, network, activeSlug);
     } catch (err) {
       setBusy(false);
       setError(err instanceof ApiError ? err.message : "Gagal memicu orkestrator agen.");
@@ -401,6 +423,9 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
       return;
     }
 
+    const activeSlug =
+      corridors.find((c) => c.corridorId === corridorId)?.publicSlug ?? "tukad-badung-gajah-mada";
+
     try {
       if (action.type === "edit") {
         setBusy(true);
@@ -415,7 +440,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
             },
           ],
         });
-        setPlan(draftToPlan(updated, network.baseline, trace));
+        setPlan(draftToPlan(updated, network.baseline, trace, activeSlug));
         return;
       }
 
@@ -425,8 +450,9 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         const approved = await approveDraft(plan.versionId, {
           expectedRevision: plan.revision,
           candidateHash: plan.candidateHash,
+          idempotencyKey: crypto.randomUUID(),
         });
-        setPlan(draftToPlan(approved, network.baseline, trace));
+        setPlan(draftToPlan(approved, network.baseline, trace, activeSlug));
         setNotice("Draf disetujui. Menunggu konfirmasi kesiapan pintu.");
         return;
       }
@@ -446,15 +472,16 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
           gateId: action.gateId,
           state: action.type === "ready" ? "READY" : "BLOCKED",
           issueType: action.type === "block" ? "PHYSICAL_BLOCKAGE" : null,
+          idempotencyKey: crypto.randomUUID(),
         });
         if (action.type === "block" && res.replanRunId) {
           setNotice(
             `Hambatan ${action.gateId} tercatat. Menyusun rencana pengganti (${res.replanRunId})…`,
           );
-          followRunStream(res.replanRunId, network);
+          followRunStream(res.replanRunId, network, activeSlug);
           return;
         }
-        setPlan(draftToPlan(res.draft, network.baseline, trace));
+        setPlan(draftToPlan(res.draft, network.baseline, trace, activeSlug));
         if (res.finalized) {
           if (session?.mode === "DEMO") {
             setNotice(
@@ -473,7 +500,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
       if (err instanceof ApiError && err.code === "REVISION_CONFLICT") {
         setError(`${err.message} Memuat ulang revisi terbaru…`);
         const latest = await fetchDraftDetail(plan.versionId).catch(() => null);
-        if (latest) setPlan(draftToPlan(latest, network.baseline, trace));
+        if (latest) setPlan(draftToPlan(latest, network.baseline, trace, activeSlug));
       } else {
         setError(err instanceof ApiError ? err.message : "Aksi server gagal dijalankan.");
       }
@@ -524,7 +551,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         <Wordmark />
         <h1>{boot === "unauth" ? "Masuk untuk mode API nyata" : "Layanan API belum siap"}</h1>
         {bootError && <p role="alert">{bootError}</p>}
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
+        <div className={s.liveActions}>
           <button
             type="button"
             className={s.primary}
@@ -564,6 +591,10 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
       capacity: null,
       description: "",
     };
+  const activeSlug =
+    corridors.find((c) => c.corridorId === corridorId)?.publicSlug ?? "tukad-badung-gajah-mada";
+  const corridorBadge =
+    corridors.length > 1 ? `${corridors.length} koridor aktif` : "Pilot aktif · multi-koridor siap";
   const MapView = city ? CityMap : CorridorMap;
 
   return (
@@ -591,6 +622,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
             <option value={corridorId}>{network.name}</option>
           )}
         </select>
+        <span className={s.corridorBadge}>{corridorBadge}</span>
         <span className={s.mode}>API · {session?.mode}</span>
         <Link className={s.public} href="/command-center">
           Simulasi
@@ -600,7 +632,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         </Link>
         <a
           className={s.public}
-          href="/status/tukad-badung-gajah-mada"
+          href={`/status/${encodeURIComponent(activeSlug)}`}
           target="_blank"
           rel="noopener"
         >
@@ -640,16 +672,10 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
             </label>
             <textarea
               id="live-instruction"
+              className={s.liveInstruction}
               rows={2}
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
-              style={{
-                width: "100%",
-                padding: 8,
-                borderRadius: 6,
-                border: "1px solid var(--border)",
-                background: "var(--surface)",
-              }}
             />
             <button
               type="button"
@@ -668,17 +694,17 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
               <RefreshCw size={14} /> Perbarui cuaca
             </button>
             {notice && (
-              <p role="status" style={{ fontSize: 13 }}>
+              <p role="status" className={s.liveNotice}>
                 {notice}
               </p>
             )}
             {error && (
-              <p role="alert" style={{ fontSize: 13, color: "var(--limit)" }}>
+              <p role="alert" className={s.liveError}>
                 {error}
               </p>
             )}
             {trace.length > 0 && (
-              <ol aria-label="Jejak SSE langsung" style={{ fontSize: 12, paddingLeft: 18 }}>
+              <ol aria-label="Jejak SSE langsung" className={s.liveTrace}>
                 {trace.map((line, i) => (
                   <li key={i}>{line}</li>
                 ))}
