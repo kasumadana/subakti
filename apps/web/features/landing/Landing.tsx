@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, List, X } from "@phosphor-icons/react";
+import { Badge, Banner, Button, LinkButton, Meter } from "@cloudflare/kumo";
 import { useState } from "react";
 import { Wordmark } from "@/components/Wordmark";
 import { band, formatDate, formatTime, type Network } from "@/domain";
@@ -34,28 +35,42 @@ function Navigation({ demo }: { demo: string }) {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
     >
-      <Wordmark />
-
-      <Link href={demo} className={s.demo}>
-        Buka demo <ArrowRight size={18} />
+      <Link href="/" className={s.brand} aria-label="Beranda Subakti">
+        <Wordmark />
       </Link>
-      <button
-        aria-expanded={open}
-        aria-controls="navigasi"
-        aria-label={open ? "Tutup menu" : "Buka menu"}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? <X /> : <Menu />}
-      </button>
+
+      <div className={s.headerRight}>
+        <LinkButton href={demo} variant="secondary" size="sm" className={s.demoBtn}>
+          Buka demo
+        </LinkButton>
+        <button
+          type="button"
+          className={s.menuBtn}
+          aria-expanded={open}
+          aria-controls="navigasi"
+          aria-label={open ? "Tutup menu" : "Buka menu"}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <X size={18} aria-hidden="true" /> : <List size={18} aria-hidden="true" />}
+        </button>
+      </div>
+
       <nav id="navigasi" aria-label="Menu utama" data-open={open} onClick={() => setOpen(false)}>
         <a href="#peta">Peta air</a>
         <a href="#agen">Cara kerja AI</a>
         <Link href={status}>
-          Status publik <ArrowUpRight size={16} />
+          Status publik <ArrowUpRight size={13} aria-hidden="true" />
         </Link>
       </nav>
     </header>
   );
+}
+
+function statusVariant(level: ReturnType<typeof band>) {
+  if (level === "limit") return "error" as const;
+  if (level === "watch") return "warning" as const;
+  if (level === "safe") return "success" as const;
+  return "secondary" as const;
 }
 
 export function Landing({
@@ -76,6 +91,7 @@ export function Landing({
       0,
     ),
   );
+
   async function handleDemoLogin() {
     setDemoBusy(true);
     setDemoError(null);
@@ -84,17 +100,18 @@ export function Landing({
       router.push("/command-center?mode=live");
     } catch (err) {
       setDemoError(
-        err instanceof ApiError
-          ? err.message
-          : "Gagal memulai sesi demo API. Pastikan backend FastAPI aktif.",
+        err instanceof ApiError ? err.message : "Server API belum aktif. Gunakan Jelajahi Bali.",
       );
       setDemoBusy(false);
     }
   }
+
   const demo = "/bali?lokasi=" + encodeURIComponent(selected) + "&jam=" + index;
   const slot = network.baseline[index];
   const location = network.segments.find((item) => item.id === selected)!;
   const load = slot.loads[selected];
+  const level = band(load);
+
   return (
     <main className={s.page}>
       <section className={s.hero} id="awal">
@@ -103,66 +120,63 @@ export function Landing({
           <div className={s.intro}>
             <div className={s.copy}>
               <h1>
-                Mengelola air <br />
-                dari sawah <br />
-                <em>hingga kota.</em>
+                Mengelola air dari sawah <span>hingga kota.</span>
               </h1>
-              <p>
-                Subakti membantu pengelola jaringan air di Bali meninjau usulan jadwal dari AI. Coba
-                simulasi Tukad Badung untuk melihat hubungan antara sawah di hulu dan kawasan
-                perdagangan di hilir.
+              <p className={s.lead}>
+                Tinjau proyeksi aliran dari sawah Subak hingga drainase kota, lalu putuskan jadwal
+                pintu air bersama petugas lapangan.
               </p>
               <div className={s.actions}>
-                <Link className={s.primary} href="/bali">
-                  Jelajahi Bali <ArrowRight size={19} />
-                </Link>
-                <button
-                  type="button"
-                  className={s.demo}
-                  disabled={demoBusy}
+                <LinkButton href="/bali" variant="primary" size="lg">
+                  Jelajahi Bali
+                </LinkButton>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  loading={demoBusy}
                   onClick={() => void handleDemoLogin()}
                 >
                   {demoBusy ? "Membuka…" : "Masuk Mode Demo"}
-                </button>
-                <a className={s.secondary} href="#agen">
-                  Cara kerja AI <ArrowRight size={18} />
+                </Button>
+                <a className={s.quietLink} href="#agen">
+                  Cara kerja AI
                 </a>
               </div>
               {demoError && (
-                <p role="alert" className={s.demoError}>
-                  {demoError}
-                </p>
+                <div role="alert" className={s.errorBanner}>
+                  <Banner variant="error" size="sm" description={demoError} />
+                </div>
               )}
             </div>
-            <figure className={s.landscape}>
-              <Image
-                src={landscape}
-                alt="Ilustrasi aliran sungai di Bali dari pegunungan melewati terasering, pintu air dan permukiman."
-                unoptimized
-                preload
-              />
-              {(
-                [
-                  ["hulu", "Hulu"],
-                  ["subak", "Sawah Subak"],
-                  ["hilir", "Hilir"],
-                ] as const
-              ).map(([id, text]) => (
-                <a
-                  key={id}
-                  data-site={id}
-                  onClick={() => select(id)}
-                  href="#peta"
-                  aria-label={"Lihat di peta · " + text}
-                >
-                  <i />
-                  <span>{text}</span>
-                </a>
-              ))}
+
+            <figure className={s.stage}>
+              <div className={s.imageFrame}>
+                <Image
+                  src={landscape}
+                  alt="Ilustrasi aliran sungai di Bali dari pegunungan melewati terasering, pintu air, dan permukiman."
+                  unoptimized
+                  preload
+                />
+                {(
+                  [
+                    ["hulu", "Hulu"],
+                    ["subak", "Sawah Subak"],
+                    ["hilir", "Hilir"],
+                  ] as const
+                ).map(([id, text]) => (
+                  <a
+                    key={id}
+                    data-site={id}
+                    onClick={() => select(id)}
+                    href="#peta"
+                    aria-label={"Lihat di peta · " + text}
+                  >
+                    <i aria-hidden="true" />
+                    <span>{text}</span>
+                  </a>
+                ))}
+              </div>
             </figure>
-          </div>
-          <div className={s.caption}>
-            Ilustrasi AI generatif jaringan air di Bali · Data simulasi
           </div>
         </div>
       </section>
@@ -171,11 +185,9 @@ export function Landing({
         <div className={s.frame}>
           <div className={s.mapHeading}>
             <h2>Tukad Badung, Denpasar</h2>
-            <p>
-              Pilih saluran dan geser jam untuk membandingkan kondisi sawah di hulu dengan kawasan
-              niaga Gajah Mada di hilir.
-            </p>
+            <p>Pilih saluran dan geser jam untuk memantau beban aliran.</p>
           </div>
+
           <div className={s.explorer}>
             <CorridorMap
               preview
@@ -184,26 +196,37 @@ export function Landing({
               slot={slot}
               onSelect={select}
             />
-            <div className={s.detail}>
-              <div aria-live="polite" data-band={band(load)}>
+            <div className={s.detail} key={selected} data-band={level}>
+              <div className={s.detailHead}>
                 <h3>{location.name}</h3>
                 <p>{location.description}</p>
-                <div className={s.reading}>
-                  <strong>{load == null ? "—" : load + "%"}</strong>
-                  {statusText[band(load)]}
-                </div>
-                <p>
+              </div>
+
+              <div className={s.readingRow} aria-live="polite" data-band={level}>
+                <strong className={s.readingValue}>{load == null ? "—" : load + "%"}</strong>
+                <Badge variant={statusVariant(level)}>{statusText[level]}</Badge>
+              </div>
+
+              <div className={s.meterWrap} data-band={level}>
+                <Meter
+                  label="Kapasitas model"
+                  value={Math.min(150, load ?? 0)}
+                  max={150}
+                  showValue={false}
+                  indicatorClassName={s.meterFill}
+                />
+                <p className={s.readingNote}>
                   {load == null
                     ? "Proyeksi belum tersedia."
                     : load > 100
-                      ? "Aliran " + (load - 100) + "% di atas kapasitas aman."
-                      : "Aliran memakai " + load + "% kapasitas aman."}{" "}
-                  Persentase ini tidak menyatakan peluang banjir.
+                      ? `Aliran ${load - 100}% di atas kapasitas aman.`
+                      : `Memakai ${load}% kapasitas aman.`}
                 </p>
               </div>
-              <div className={s.time}>
+
+              <div className={s.timeBox}>
                 <label htmlFor="waktu">
-                  Simulasi · {formatDate(slot.timestamp)}{" "}
+                  <span>{formatDate(slot.timestamp)}</span>
                   <strong>{formatTime(slot.timestamp)} WITA</strong>
                 </label>
                 <input
@@ -215,38 +238,45 @@ export function Landing({
                   aria-valuetext={formatTime(slot.timestamp) + " WITA"}
                   onChange={(e) => seek(e.target.valueAsNumber)}
                 />
-                <div>
+                <div className={s.timeTicks}>
                   <span>00.00</span>
                   <span>12.00</span>
                   <span>23.00</span>
                 </div>
               </div>
-              <Link href={demo} className={s.secondary}>
-                Buka {location.name} di peta <ArrowRight size={17} />
-              </Link>
-              <a href="#agen" className={s.secondary}>
-                Bagaimana AI membantu? <ArrowDown size={18} />
-              </a>
+
+              <div className={s.detailLinks}>
+                <LinkButton href={demo} variant="secondary" size="base">
+                  Buka {location.name} di peta
+                  <ArrowRight size={14} aria-hidden="true" />
+                </LinkButton>
+                <a href="#agen" className={s.inlineLink}>
+                  Bagaimana AI membantu? <ArrowDown size={14} aria-hidden="true" />
+                </a>
+              </div>
             </div>
           </div>
+
           <p className={s.context}>
-            <a href={report}>
-              Banjir Pasar Badung dan Gajah Mada, 10 September 2025 <ArrowUpRight size={15} />
-            </a>{" "}
-            · Simulasi ini menggunakan data contoh terpisah.
+            <a href={report} target="_blank" rel="noopener">
+              Konteks banjir Pasar Badung, 10 September 2025{" "}
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </a>
+            {" · "}Data simulasi terpisah.
           </p>
         </div>
       </section>
+
       <section id="agen" className={s.story}>
         <div className={s.frame}>
           <AgentStory demo={demo} network={network} proposedLoads={proposedLoads} />
           <footer>
-            <span>Subakti · Simulasi ini bukan peringatan resmi.</span>
+            <span>Subakti · Prototipe simulasi</span>
             <Link href={status}>
-              Status publik <ArrowUpRight size={16} />
+              Status publik <ArrowUpRight size={13} aria-hidden="true" />
             </Link>
             <a href="#awal">
-              Ke atas <ArrowUp size={16} />
+              Ke atas <ArrowUp size={13} aria-hidden="true" />
             </a>
           </footer>
         </div>

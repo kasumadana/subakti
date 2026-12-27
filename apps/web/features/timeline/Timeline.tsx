@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { CaretLeft, CaretRight, Pause, Play } from "@phosphor-icons/react";
 import { useState } from "react";
 import { formatTime, band, type Segment, type Slot } from "@/domain";
 import s from "./timeline.module.css";
@@ -68,7 +68,7 @@ export function Timeline({ slots, baseline, selected, segment, playing, onPlay, 
               disabled={selected === 0}
               onClick={() => onSeek(selected - 1)}
             >
-              <ChevronLeft size={20} />
+              <CaretLeft size={16} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -77,9 +77,9 @@ export function Timeline({ slots, baseline, selected, segment, playing, onPlay, 
               onClick={onPlay}
             >
               {playing ? (
-                <Pause size={16} fill="currentColor" />
+                <Pause size={14} weight="fill" aria-hidden="true" />
               ) : (
-                <Play size={16} fill="currentColor" />
+                <Play size={14} weight="fill" aria-hidden="true" />
               )}
             </button>
             <button
@@ -88,7 +88,7 @@ export function Timeline({ slots, baseline, selected, segment, playing, onPlay, 
               disabled={selected === end}
               onClick={() => onSeek(selected + 1)}
             >
-              <ChevronRight size={20} />
+              <CaretRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -109,6 +109,12 @@ export function Timeline({ slots, baseline, selected, segment, playing, onPlay, 
                     />
                   ),
               )}
+              <path
+                d={`M0 ${y(50)} H1000 M0 ${y(150)} H1000`}
+                stroke="var(--border-hairline)"
+                strokeDasharray="3 4"
+                vectorEffect="non-scaling-stroke"
+              />
               <path
                 d={`M-15 ${y(100)} H1015`}
                 stroke="var(--danger)"

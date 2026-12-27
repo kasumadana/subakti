@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Info, LogOut, MapPin, RefreshCw, Search } from "lucide-react";
+import {
+  ArrowsClockwise,
+  CheckCircle,
+  Info,
+  MagnifyingGlass,
+  MapPin,
+  SignOut,
+  Warning,
+} from "@phosphor-icons/react";
+import { Badge, Banner, Button, Empty, LayerCard, Table, Tabs } from "@cloudflare/kumo";
 import { Wordmark } from "@/components/Wordmark";
 import {
   fetchSession,
@@ -408,7 +417,7 @@ export function MasterDataWorkspace() {
         </Link>
         <nav className={s.nav} aria-label="Navigasi utama">
           <Link href="/bali">
-            <MapPin size={16} />
+            <MapPin size={15} aria-hidden="true" />
             Wilayah
           </Link>
           <Link href="/command-center">Pusat kendali</Link>
@@ -418,20 +427,18 @@ export function MasterDataWorkspace() {
         </nav>
         {session && (
           <div className={s.session}>
-            <span className={s.sessionName}>{session.user.displayName}</span>
-            <span className={`${s.tag} ${s.tagBrand}`}>
-              {session.user.role === "COORDINATOR" ? "Koordinator" : "Penjaga pintu"}
+            <span className={s.sessionName}>
+              {session.user.displayName} · {ROLE_LABELS[session.user.role] ?? session.user.role}
             </span>
-            <span className={s.tag}>{session.mode}</span>
-            <button
-              type="button"
-              className={s.btnSecondary}
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={authBusy}
               onClick={handleLogout}
+              icon={<SignOut size={14} aria-hidden="true" />}
             >
-              <LogOut size={15} />
               Keluar
-            </button>
+            </Button>
           </div>
         )}
       </header>
@@ -443,51 +450,43 @@ export function MasterDataWorkspace() {
           </p>
         ) : !session ? (
           <>
-            <h1 className={s.pageTitle}>Master data & sesi kerja</h1>
-            <p className={s.lead}>
-              Halaman ini terhubung langsung ke API backend BE-02 untuk autentikasi sesi terisolasi
-              dan pengelolaan kapasitas saluran, temuku (pintu air), petak sawah, serta klaster
-              ekonomi.
-            </p>
+            <h1 className={s.pageTitle}>Master data</h1>
+            <p className={s.lead}>Kapasitas zona, kondisi temuku, dan petak sawah koridor.</p>
 
             {authError && (
-              <div
-                className={`${s.banner} ${apiUnavailable ? s.bannerWarn : s.bannerDanger}`}
-                role="alert"
-              >
-                <div className={s.bannerBody}>
-                  <AlertTriangle size={18} />
-                  <div>
-                    <strong>{typeof authError === "string" ? authError : authError.message}</strong>
-                    {apiUnavailable && (
-                      <p>
-                        Data simulasi tetap tersedia di{" "}
-                        <Link href="/command-center">Pusat kendali</Link>. Halaman ini tidak beralih
-                        ke data contoh secara otomatis saat server API belum aktif.
-                      </p>
-                    )}
-                  </div>
-                </div>
-                {apiUnavailable && (
-                  <button
-                    type="button"
-                    className={s.btnSecondary}
-                    onClick={() => void checkSession()}
-                  >
-                    <RefreshCw size={15} />
-                    Coba lagi
-                  </button>
-                )}
+              <div role="alert" className={s.bannerWrap}>
+                <Banner
+                  variant={apiUnavailable ? "alert" : "error"}
+                  icon={<Warning size={16} weight="fill" aria-hidden="true" />}
+                  title={typeof authError === "string" ? authError : authError.message}
+                  description={
+                    apiUnavailable ? (
+                      <>
+                        Simulasi tetap tersedia di <Link href="/command-center">Pusat kendali</Link>
+                        . Halaman ini tidak memakai fallback mock.
+                      </>
+                    ) : undefined
+                  }
+                  action={
+                    apiUnavailable ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<ArrowsClockwise size={14} aria-hidden="true" />}
+                        onClick={() => void checkSession()}
+                      >
+                        Coba lagi
+                      </Button>
+                    ) : undefined
+                  }
+                />
               </div>
             )}
 
             <div className={s.authLayout}>
-              <section className={s.section} aria-labelledby="demo-heading">
-                <h2 id="demo-heading">Akses demo terisolasi (1 klik)</h2>
-                <p className={s.sectionNote}>
-                  Setiap sesi demo memakai ruang isolasi terpisah di database sehingga perubahan
-                  Anda tidak menimpa sesi pengunjung lain.
-                </p>
+              <section className={s.authCard} aria-labelledby="demo-heading">
+                <h2 id="demo-heading">Akses demo 1-klik</h2>
+                <p className={s.sectionNote}>Ruang database terisolasi per sesi pengunjung.</p>
                 <div className={s.personaGrid}>
                   {DEMO_PERSONAS.map((persona) => (
                     <button
@@ -504,12 +503,9 @@ export function MasterDataWorkspace() {
                 </div>
               </section>
 
-              <section className={s.section} aria-labelledby="login-heading">
+              <section className={s.authCard} aria-labelledby="login-heading">
                 <h2 id="login-heading">Masuk akun operasional</h2>
-                <p className={s.sectionNote}>
-                  Gunakan kredensial backend yang diterbitkan untuk akun koordinator atau penjaga
-                  pintu.
-                </p>
+                <p className={s.sectionNote}>Gunakan akun koordinator atau penjaga pintu.</p>
                 <form className={s.form} onSubmit={handlePasswordLogin}>
                   <div className={s.field}>
                     <label htmlFor="login-username">Nama pengguna</label>
@@ -534,13 +530,15 @@ export function MasterDataWorkspace() {
                       onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
-                  <button
+                  <Button
                     type="submit"
-                    className={s.btnPrimary}
+                    variant="primary"
+                    loading={authBusy}
                     disabled={authBusy || !username.trim() || !password}
+                    className={s.fullBtn}
                   >
                     {authBusy ? "Memproses…" : "Masuk"}
-                  </button>
+                  </Button>
                 </form>
               </section>
             </div>
@@ -552,19 +550,13 @@ export function MasterDataWorkspace() {
                 <h1 className={s.pageTitle}>{master ? master.name : "Memuat koridor…"}</h1>
                 {master && (
                   <div className={s.metaRow}>
-                    <span className={`${s.tag} ${s.tagBrand}`}>
-                      Versi master v{master.masterVersion}
-                    </span>
-                    <span className={s.tag}>{master.origin}</span>
-                    <span>Zona waktu: {master.timezone}</span>
+                    <span className={s.metaMono}>Versi master v{master.masterVersion}</span>
                     <span>
                       Diperbarui:{" "}
                       {formatWita(master.updatedAt) ?? <span className={s.missing}>Belum ada</span>}
                     </span>
                     {master.impactedDraftCount > 0 && (
-                      <span className={`${s.tag} ${s.tagWarn}`}>
-                        {master.impactedDraftCount} draf terdampak
-                      </span>
+                      <Badge variant="warning">{master.impactedDraftCount} draf terdampak</Badge>
                     )}
                   </div>
                 )}
@@ -597,124 +589,97 @@ export function MasterDataWorkspace() {
                     ))}
                   </select>
                 )}
-                <button
-                  type="button"
-                  className={s.btnSecondary}
-                  disabled={dataLoading}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={dataLoading}
+                  icon={<ArrowsClockwise size={14} aria-hidden="true" />}
                   onClick={() => {
                     void loadMaster(corridorId);
                     if (tab === "audit") void loadAudit(corridorId);
                   }}
                 >
-                  <RefreshCw size={15} />
                   Muat ulang
-                </button>
+                </Button>
               </div>
             </div>
 
             {!isCoordinator && (
-              <div className={`${s.banner} ${s.bannerInfo}`} role="status">
-                <div className={s.bannerBody}>
-                  <Info size={18} />
-                  <div>
-                    <strong>Akses baca terbatas untuk Penjaga pintu.</strong> Data pintu dan petak
-                    disaring khusus untuk pintu tugas{" "}
-                    <strong>{session.user.assignedGateId ?? "Belum ditentukan"}</strong>. Perubahan
-                    master hanya dapat dilakukan oleh Koordinator.
-                  </div>
-                </div>
+              <div role="status" className={s.bannerWrap}>
+                <Banner
+                  variant="default"
+                  icon={<Info size={16} weight="fill" aria-hidden="true" />}
+                  title="Akses baca terbatas untuk Penjaga pintu."
+                  description={`Disaring untuk pintu tugas ${session.user.assignedGateId ?? "Belum ditentukan"}.`}
+                />
               </div>
             )}
 
             {successNote && (
-              <div className={`${s.banner} ${s.bannerSuccess}`} role="status">
-                <div className={s.bannerBody}>
-                  <CheckCircle2 size={18} />
-                  <div>
-                    <strong>
-                      {successNote.label} diperbarui ke versi v{successNote.masterVersion}.
-                    </strong>{" "}
-                    ID audit: <span className={s.codeMono}>{successNote.auditEventId}</span>.{" "}
-                    {successNote.impact.requiresRevalidation
-                      ? `${successNote.impact.affectedDraftCount} draf memerlukan validasi ulang.`
-                      : "Belum ada draf aktif yang terdampak."}
-                  </div>
-                </div>
-                <button type="button" className={s.btnText} onClick={() => setSuccessNote(null)}>
-                  Tutup
-                </button>
+              <div role="status" className={s.bannerWrap}>
+                <Banner
+                  variant="secondary"
+                  icon={<CheckCircle size={16} weight="fill" aria-hidden="true" />}
+                  title={`${successNote.label} diperbarui ke versi v${successNote.masterVersion}.`}
+                  description={
+                    <>
+                      ID audit: <span className={s.codeMono}>{successNote.auditEventId}</span>.{" "}
+                      {successNote.impact.requiresRevalidation
+                        ? `${successNote.impact.affectedDraftCount} draf memerlukan validasi ulang.`
+                        : "Belum ada draf terdampak."}
+                    </>
+                  }
+                  action={
+                    <Button variant="ghost" size="sm" onClick={() => setSuccessNote(null)}>
+                      Tutup
+                    </Button>
+                  }
+                />
               </div>
             )}
 
             {dataError && (
-              <div className={`${s.banner} ${s.bannerDanger}`} role="alert">
-                <div className={s.bannerBody}>
-                  <AlertTriangle size={18} />
-                  <span>{typeof dataError === "string" ? dataError : dataError.message}</span>
-                </div>
-                <button
-                  type="button"
-                  className={s.btnSecondary}
-                  onClick={() => void loadMaster(corridorId)}
-                >
-                  Coba lagi
-                </button>
+              <div role="alert" className={s.bannerWrap}>
+                <Banner
+                  variant="error"
+                  icon={<Warning size={16} weight="fill" aria-hidden="true" />}
+                  title={typeof dataError === "string" ? dataError : dataError.message}
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void loadMaster(corridorId)}
+                    >
+                      Coba lagi
+                    </Button>
+                  }
+                />
               </div>
             )}
 
             <div className={s.toolbar}>
-              <div className={s.tabs} role="tablist" aria-label="Kategori master data">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "zones"}
-                  className={`${s.tab} ${tab === "zones" ? s.tabActive : ""}`}
-                  onClick={() => setTab("zones")}
-                >
-                  Zona ({master?.zones.length ?? 0})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "gates"}
-                  className={`${s.tab} ${tab === "gates" ? s.tabActive : ""}`}
-                  onClick={() => setTab("gates")}
-                >
-                  Temuku (pintu air) ({master?.gates.length ?? 0})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "parcels"}
-                  className={`${s.tab} ${tab === "parcels" ? s.tabActive : ""}`}
-                  onClick={() => setTab("parcels")}
-                >
-                  Petak sawah ({master?.parcels.length ?? 0})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "clusters"}
-                  className={`${s.tab} ${tab === "clusters" ? s.tabActive : ""}`}
-                  onClick={() => setTab("clusters")}
-                >
-                  Klaster ekonomi ({master?.economicClusters.length ?? 0})
-                </button>
-                {isCoordinator && (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === "audit"}
-                    className={`${s.tab} ${tab === "audit" ? s.tabActive : ""}`}
-                    onClick={() => setTab("audit")}
-                  >
-                    Riwayat audit
-                  </button>
-                )}
-              </div>
+              <Tabs
+                variant="underline"
+                aria-label="Kategori master data"
+                value={tab}
+                onValueChange={(next) => setTab(next as TabId)}
+                tabs={[
+                  { value: "zones", label: `Zona (${master?.zones.length ?? 0})` },
+                  {
+                    value: "gates",
+                    label: `Temuku (pintu air) (${master?.gates.length ?? 0})`,
+                  },
+                  { value: "parcels", label: `Petak sawah (${master?.parcels.length ?? 0})` },
+                  {
+                    value: "clusters",
+                    label: `Klaster ekonomi (${master?.economicClusters.length ?? 0})`,
+                  },
+                  ...(isCoordinator ? [{ value: "audit", label: "Riwayat audit" }] : []),
+                ]}
+              />
 
               <div className={s.searchWrap}>
-                <Search size={16} aria-hidden="true" />
+                <MagnifyingGlass size={15} aria-hidden="true" />
                 <label htmlFor="master-search" className="sr-only">
                   Cari nama atau ID
                 </label>
@@ -734,322 +699,353 @@ export function MasterDataWorkspace() {
                 Memuat master data…
               </p>
             ) : !master ? null : tab === "zones" ? (
-              <div className={s.tableWrap}>
-                <table className={s.table}>
-                  <thead>
-                    <tr>
-                      <th>Zona</th>
-                      <th>Jenis</th>
-                      <th className={s.num}>Kapasitas aman</th>
-                      <th className={s.num}>Debit dasar</th>
-                      <th>Parameter retensi</th>
-                      <th>Asal data</th>
-                      {isCoordinator && <th className={s.num}>Aksi</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredZones.length === 0 ? (
-                      <tr>
-                        <td colSpan={isCoordinator ? 7 : 6} className={s.missing}>
-                          Tidak ada zona yang cocok dengan pencarian.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredZones.map((zone) => {
-                        const unit = zone.capacityUnit ? ` ${zone.capacityUnit}` : "";
-                        return (
-                          <tr key={zone.id}>
-                            <td>
-                              <strong>{zone.name}</strong>
-                              <span className={`${s.idSub} ${s.codeMono}`}>{zone.id}</span>
-                            </td>
-                            <td>{ZONE_TYPE_LABELS[zone.zoneType] ?? zone.zoneType}</td>
-                            <td className={s.num}>{renderVal(zone.safeCapacity, unit)}</td>
-                            <td className={s.num}>{renderVal(zone.baseFlow, unit)}</td>
-                            <td>
-                              {zone.zoneType === "RETENTION_BASIN" ? (
-                                <>
-                                  <div>Tampungan: {renderVal(zone.retentionVolume)}</div>
-                                  <div>Awal: {renderVal(zone.initialVolume)}</div>
-                                  <div>Batas lepas: {renderVal(zone.releaseLimit)}</div>
-                                </>
-                              ) : (
-                                <span className={s.missing}>Tidak berlaku</span>
-                              )}
-                            </td>
-                            <td>
-                              <span className={s.tag}>
-                                {UNIT_BASIS_LABELS[zone.unitBasis] ?? zone.unitBasis}
-                              </span>
-                            </td>
-                            {isCoordinator && (
-                              <td className={s.num}>
-                                <button
-                                  type="button"
-                                  className={s.btnText}
-                                  onClick={() => setEditing({ kind: "zone", item: zone })}
-                                >
-                                  Ubah
-                                </button>
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            ) : tab === "gates" ? (
-              <div className={s.tableWrap}>
-                <table className={s.table}>
-                  <thead>
-                    <tr>
-                      <th>Temuku (pintu air)</th>
-                      <th>Arah aliran</th>
-                      <th>Kondisi</th>
-                      <th className={s.num}>Debit maks</th>
-                      <th className={s.num}>Bukaan aktual</th>
-                      <th>Waktu observasi</th>
-                      {isCoordinator && <th className={s.num}>Aksi</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredGates.length === 0 ? (
-                      <tr>
-                        <td colSpan={isCoordinator ? 7 : 6} className={s.missing}>
-                          Tidak ada temuku yang cocok dengan pencarian.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredGates.map((gate) => (
-                        <tr key={gate.id}>
-                          <td>
-                            <strong>{gate.name}</strong>
-                            <span className={`${s.idSub} ${s.codeMono}`}>{gate.id}</span>
-                          </td>
-                          <td>
-                            <span className={s.codeMono}>
-                              {gate.fromZoneId} → {gate.toZoneId}
-                            </span>
-                          </td>
-                          <td>
-                            <span
-                              className={`${s.tag} ${
-                                gate.condition === "BLOCKED"
-                                  ? s.tagDanger
-                                  : gate.condition === "MAINTENANCE"
-                                    ? s.tagWarn
-                                    : s.tagSafe
-                              }`}
-                            >
-                              {GATE_CONDITION_LABELS[gate.condition]}
-                            </span>
-                          </td>
-                          <td className={s.num}>{renderVal(gate.maxDischarge)}</td>
-                          <td className={s.num}>{renderVal(gate.actualOpeningPct, "%")}</td>
-                          <td>{renderVal(formatWita(gate.observedAt))}</td>
-                          {isCoordinator && (
-                            <td className={s.num}>
-                              <button
-                                type="button"
-                                className={s.btnText}
-                                onClick={() => setEditing({ kind: "gate", item: gate })}
-                              >
-                                Ubah
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            ) : tab === "parcels" ? (
-              master.parcels.length === 0 ? (
-                <div className={s.emptyState}>
-                  <strong>
-                    Koridor ini tidak memiliki petak sawah (drainase perkotaan murni).
-                  </strong>
-                  <p>
-                    Entitas petak bersifat opsional (0..N) per koridor sehingga indeks pemerataan
-                    pertanian tidak dihitung untuk koridor ini.
-                  </p>
-                </div>
-              ) : (
+              <LayerCard className={s.tableCard}>
                 <div className={s.tableWrap}>
-                  <table className={s.table}>
-                    <thead>
-                      <tr>
-                        <th>Petak</th>
-                        <th>Fase tanam</th>
-                        <th>Pintu pemasok</th>
-                        <th>Zona</th>
-                        <th className={s.num}>Luas (ha)</th>
-                        <th className={s.num}>Kebutuhan min–maks</th>
-                        {isCoordinator && <th className={s.num}>Aksi</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredParcels.length === 0 ? (
-                        <tr>
-                          <td colSpan={isCoordinator ? 7 : 6} className={s.missing}>
-                            Tidak ada petak yang cocok dengan pencarian.
-                          </td>
-                        </tr>
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Zona</Table.Head>
+                        <Table.Head>Jenis</Table.Head>
+                        <Table.Head className={s.num}>Kapasitas aman</Table.Head>
+                        <Table.Head className={s.num}>Debit dasar</Table.Head>
+                        <Table.Head>Parameter retensi</Table.Head>
+                        <Table.Head>Asal data</Table.Head>
+                        {isCoordinator && <Table.Head className={s.num}>Aksi</Table.Head>}
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {filteredZones.length === 0 ? (
+                        <Table.Row>
+                          <Table.Cell colSpan={isCoordinator ? 7 : 6} className={s.missing}>
+                            Tidak ada zona yang cocok dengan pencarian.
+                          </Table.Cell>
+                        </Table.Row>
                       ) : (
-                        filteredParcels.map((parcel) => {
-                          const unit = parcel.demandUnit ? ` ${parcel.demandUnit}` : "";
+                        filteredZones.map((zone) => {
+                          const unit = zone.capacityUnit ? ` ${zone.capacityUnit}` : "";
                           return (
-                            <tr key={parcel.id}>
-                              <td>
-                                <strong>{parcel.name}</strong>
-                                <span className={`${s.idSub} ${s.codeMono}`}>{parcel.id}</span>
-                              </td>
-                              <td>{PARCEL_PHASE_LABELS[parcel.phase]}</td>
-                              <td className={s.codeMono}>{parcel.supplyGateId}</td>
-                              <td className={s.codeMono}>{parcel.zoneId}</td>
-                              <td className={s.num}>{renderVal(parcel.areaHa)}</td>
-                              <td className={s.num}>
-                                {parcel.minDemand == null ? (
-                                  <span className={s.missing}>Belum tersedia</span>
+                            <Table.Row key={zone.id}>
+                              <Table.Cell>
+                                <strong>{zone.name}</strong>
+                                <span className={`${s.idSub} ${s.codeMono}`}>{zone.id}</span>
+                              </Table.Cell>
+                              <Table.Cell>
+                                {ZONE_TYPE_LABELS[zone.zoneType] ?? zone.zoneType}
+                              </Table.Cell>
+                              <Table.Cell className={s.num}>
+                                {renderVal(zone.safeCapacity, unit)}
+                              </Table.Cell>
+                              <Table.Cell className={s.num}>
+                                {renderVal(zone.baseFlow, unit)}
+                              </Table.Cell>
+                              <Table.Cell>
+                                {zone.zoneType === "RETENTION_BASIN" ? (
+                                  <>
+                                    <div>Tampungan: {renderVal(zone.retentionVolume)}</div>
+                                    <div>Awal: {renderVal(zone.initialVolume)}</div>
+                                    <div>Batas lepas: {renderVal(zone.releaseLimit)}</div>
+                                  </>
                                 ) : (
-                                  `${parcel.minDemand}${unit}`
+                                  <span className={s.missing}>Tidak berlaku</span>
                                 )}
-                                {" – "}
-                                {parcel.maxDemand != null ? (
-                                  `${parcel.maxDemand}${unit}`
-                                ) : isParcelMaxDemandMissing(parcel.phase, parcel.maxDemand) ? (
-                                  <span className={s.missing}>Belum tersedia</span>
-                                ) : (
-                                  "Tanpa batas atas"
-                                )}
-                              </td>
+                              </Table.Cell>
+                              <Table.Cell>
+                                {UNIT_BASIS_LABELS[zone.unitBasis] ?? zone.unitBasis}
+                              </Table.Cell>
                               {isCoordinator && (
-                                <td className={s.num}>
-                                  <button
-                                    type="button"
-                                    className={s.btnText}
-                                    onClick={() => setEditing({ kind: "parcel", item: parcel })}
+                                <Table.Cell className={s.num}>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setEditing({ kind: "zone", item: zone })}
                                   >
                                     Ubah
-                                  </button>
-                                </td>
+                                  </Button>
+                                </Table.Cell>
                               )}
-                            </tr>
+                            </Table.Row>
                           );
                         })
                       )}
-                    </tbody>
-                  </table>
+                    </Table.Body>
+                  </Table>
                 </div>
+              </LayerCard>
+            ) : tab === "gates" ? (
+              <LayerCard className={s.tableCard}>
+                <div className={s.tableWrap}>
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Temuku (pintu air)</Table.Head>
+                        <Table.Head>Arah aliran</Table.Head>
+                        <Table.Head>Kondisi</Table.Head>
+                        <Table.Head className={s.num}>Debit maks</Table.Head>
+                        <Table.Head className={s.num}>Bukaan aktual</Table.Head>
+                        <Table.Head>Waktu observasi</Table.Head>
+                        {isCoordinator && <Table.Head className={s.num}>Aksi</Table.Head>}
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {filteredGates.length === 0 ? (
+                        <Table.Row>
+                          <Table.Cell colSpan={isCoordinator ? 7 : 6} className={s.missing}>
+                            Tidak ada temuku yang cocok dengan pencarian.
+                          </Table.Cell>
+                        </Table.Row>
+                      ) : (
+                        filteredGates.map((gate) => (
+                          <Table.Row key={gate.id}>
+                            <Table.Cell>
+                              <strong>{gate.name}</strong>
+                              <span className={`${s.idSub} ${s.codeMono}`}>{gate.id}</span>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <span className={s.codeMono}>
+                                {gate.fromZoneId} → {gate.toZoneId}
+                              </span>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Badge
+                                variant={
+                                  gate.condition === "BLOCKED"
+                                    ? "error"
+                                    : gate.condition === "MAINTENANCE"
+                                      ? "warning"
+                                      : "success"
+                                }
+                              >
+                                {GATE_CONDITION_LABELS[gate.condition]}
+                              </Badge>
+                            </Table.Cell>
+                            <Table.Cell className={s.num}>
+                              {renderVal(gate.maxDischarge)}
+                            </Table.Cell>
+                            <Table.Cell className={s.num}>
+                              {renderVal(gate.actualOpeningPct, "%")}
+                            </Table.Cell>
+                            <Table.Cell>{renderVal(formatWita(gate.observedAt))}</Table.Cell>
+                            {isCoordinator && (
+                              <Table.Cell className={s.num}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setEditing({ kind: "gate", item: gate })}
+                                >
+                                  Ubah
+                                </Button>
+                              </Table.Cell>
+                            )}
+                          </Table.Row>
+                        ))
+                      )}
+                    </Table.Body>
+                  </Table>
+                </div>
+              </LayerCard>
+            ) : tab === "parcels" ? (
+              master.parcels.length === 0 ? (
+                <LayerCard className={s.emptyCard}>
+                  <Empty
+                    size="sm"
+                    title="Koridor ini tidak memiliki petak sawah (drainase perkotaan murni)."
+                    description="Indeks pemerataan pertanian tidak dihitung pada koridor drainase perkotaan."
+                  />
+                </LayerCard>
+              ) : (
+                <LayerCard className={s.tableCard}>
+                  <div className={s.tableWrap}>
+                    <Table>
+                      <Table.Header>
+                        <Table.Row>
+                          <Table.Head>Petak</Table.Head>
+                          <Table.Head>Fase tanam</Table.Head>
+                          <Table.Head>Pintu pemasok</Table.Head>
+                          <Table.Head>Zona</Table.Head>
+                          <Table.Head className={s.num}>Luas (ha)</Table.Head>
+                          <Table.Head className={s.num}>Kebutuhan min–maks</Table.Head>
+                          {isCoordinator && <Table.Head className={s.num}>Aksi</Table.Head>}
+                        </Table.Row>
+                      </Table.Header>
+                      <Table.Body>
+                        {filteredParcels.length === 0 ? (
+                          <Table.Row>
+                            <Table.Cell colSpan={isCoordinator ? 7 : 6} className={s.missing}>
+                              Tidak ada petak yang cocok dengan pencarian.
+                            </Table.Cell>
+                          </Table.Row>
+                        ) : (
+                          filteredParcels.map((parcel) => {
+                            const unit = parcel.demandUnit ? ` ${parcel.demandUnit}` : "";
+                            return (
+                              <Table.Row key={parcel.id}>
+                                <Table.Cell>
+                                  <strong>{parcel.name}</strong>
+                                  <span className={`${s.idSub} ${s.codeMono}`}>{parcel.id}</span>
+                                </Table.Cell>
+                                <Table.Cell>{PARCEL_PHASE_LABELS[parcel.phase]}</Table.Cell>
+                                <Table.Cell className={s.codeMono}>
+                                  {parcel.supplyGateId}
+                                </Table.Cell>
+                                <Table.Cell className={s.codeMono}>{parcel.zoneId}</Table.Cell>
+                                <Table.Cell className={s.num}>
+                                  {renderVal(parcel.areaHa)}
+                                </Table.Cell>
+                                <Table.Cell className={s.num}>
+                                  {parcel.minDemand == null ? (
+                                    <span className={s.missing}>Belum tersedia</span>
+                                  ) : (
+                                    `${parcel.minDemand}${unit}`
+                                  )}
+                                  {" – "}
+                                  {parcel.maxDemand != null ? (
+                                    `${parcel.maxDemand}${unit}`
+                                  ) : isParcelMaxDemandMissing(parcel.phase, parcel.maxDemand) ? (
+                                    <span className={s.missing}>Belum tersedia</span>
+                                  ) : (
+                                    "Tanpa batas atas"
+                                  )}
+                                </Table.Cell>
+                                {isCoordinator && (
+                                  <Table.Cell className={s.num}>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setEditing({ kind: "parcel", item: parcel })}
+                                    >
+                                      Ubah
+                                    </Button>
+                                  </Table.Cell>
+                                )}
+                              </Table.Row>
+                            );
+                          })
+                        )}
+                      </Table.Body>
+                    </Table>
+                  </div>
+                </LayerCard>
               )
             ) : tab === "clusters" ? (
-              <div className={s.tableWrap}>
-                <table className={s.table}>
-                  <thead>
-                    <tr>
-                      <th>Klaster ekonomi</th>
-                      <th>Zona</th>
-                      <th className={s.num}>Jumlah unit</th>
-                      <th className={s.num}>Ambang paparan</th>
-                      <th>Tumpang tindih</th>
-                      <th>Sumber</th>
-                      {isCoordinator && <th className={s.num}>Aksi</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredClusters.length === 0 ? (
-                      <tr>
-                        <td colSpan={isCoordinator ? 7 : 6} className={s.missing}>
-                          Tidak ada klaster yang cocok dengan pencarian.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredClusters.map((cluster) => (
-                        <tr key={cluster.id}>
-                          <td>
-                            <strong>{cluster.name}</strong>
-                            <span className={`${s.idSub} ${s.codeMono}`}>{cluster.id}</span>
-                          </td>
-                          <td className={s.codeMono}>{cluster.zoneId}</td>
-                          <td className={s.num}>{cluster.unitCount}</td>
-                          <td className={s.num}>{cluster.exposureThresholdPct}%</td>
-                          <td>
-                            <span
-                              className={`${s.tag} ${
-                                cluster.overlapStatus === "UNKNOWN" ? s.tagWarn : s.tagSafe
-                              }`}
-                            >
-                              {OVERLAP_LABELS[cluster.overlapStatus]}
-                            </span>
-                          </td>
-                          <td>{cluster.source}</td>
-                          {isCoordinator && (
-                            <td className={s.num}>
-                              <button
-                                type="button"
-                                className={s.btnText}
-                                onClick={() => setEditing({ kind: "cluster", item: cluster })}
+              <LayerCard className={s.tableCard}>
+                <div className={s.tableWrap}>
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Klaster ekonomi</Table.Head>
+                        <Table.Head>Zona</Table.Head>
+                        <Table.Head className={s.num}>Jumlah unit</Table.Head>
+                        <Table.Head className={s.num}>Ambang paparan</Table.Head>
+                        <Table.Head>Tumpang tindih</Table.Head>
+                        <Table.Head>Sumber</Table.Head>
+                        {isCoordinator && <Table.Head className={s.num}>Aksi</Table.Head>}
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {filteredClusters.length === 0 ? (
+                        <Table.Row>
+                          <Table.Cell colSpan={isCoordinator ? 7 : 6} className={s.missing}>
+                            Tidak ada klaster yang cocok dengan pencarian.
+                          </Table.Cell>
+                        </Table.Row>
+                      ) : (
+                        filteredClusters.map((cluster) => (
+                          <Table.Row key={cluster.id}>
+                            <Table.Cell>
+                              <strong>{cluster.name}</strong>
+                              <span className={`${s.idSub} ${s.codeMono}`}>{cluster.id}</span>
+                            </Table.Cell>
+                            <Table.Cell className={s.codeMono}>{cluster.zoneId}</Table.Cell>
+                            <Table.Cell className={s.num}>{cluster.unitCount}</Table.Cell>
+                            <Table.Cell className={s.num}>
+                              {cluster.exposureThresholdPct}%
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Badge
+                                variant={
+                                  cluster.overlapStatus === "UNKNOWN" ? "warning" : "success"
+                                }
                               >
-                                Ubah
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                                {OVERLAP_LABELS[cluster.overlapStatus]}
+                              </Badge>
+                            </Table.Cell>
+                            <Table.Cell>{cluster.source}</Table.Cell>
+                            {isCoordinator && (
+                              <Table.Cell className={s.num}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setEditing({ kind: "cluster", item: cluster })}
+                                >
+                                  Ubah
+                                </Button>
+                              </Table.Cell>
+                            )}
+                          </Table.Row>
+                        ))
+                      )}
+                    </Table.Body>
+                  </Table>
+                </div>
+              </LayerCard>
             ) : (
-              <div className={s.tableWrap}>
-                <table className={s.table}>
-                  <thead>
-                    <tr>
-                      <th>Waktu (WITA)</th>
-                      <th>Aksi</th>
-                      <th>Target</th>
-                      <th>Peran</th>
-                      <th>Hasil</th>
-                      <th>ID audit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditItems === null ? (
-                      <tr>
-                        <td colSpan={6} className={s.missing}>
-                          Memuat riwayat audit…
-                        </td>
-                      </tr>
-                    ) : filteredAudit.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className={s.missing}>
-                          Belum ada catatan audit pada sesi ini.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredAudit.map((item) => (
-                        <tr key={item.id}>
-                          <td>{renderVal(formatWita(item.occurredAt))}</td>
-                          <td>{item.action}</td>
-                          <td>
-                            {item.targetType} · <span className={s.codeMono}>{item.targetId}</span>
-                          </td>
-                          <td>{ROLE_LABELS[item.actorRole] ?? item.actorRole}</td>
-                          <td>
-                            <span className={s.tag}>
-                              {OUTCOME_LABELS[item.outcome] ?? item.outcome}
-                            </span>
-                          </td>
-                          <td className={s.codeMono}>{item.id}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <LayerCard className={s.tableCard}>
+                <div className={s.tableWrap}>
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Waktu (WITA)</Table.Head>
+                        <Table.Head>Aksi</Table.Head>
+                        <Table.Head>Target</Table.Head>
+                        <Table.Head>Peran</Table.Head>
+                        <Table.Head>Hasil</Table.Head>
+                        <Table.Head>ID audit</Table.Head>
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {auditItems === null ? (
+                        <Table.Row>
+                          <Table.Cell colSpan={6} className={s.missing}>
+                            Memuat riwayat audit…
+                          </Table.Cell>
+                        </Table.Row>
+                      ) : filteredAudit.length === 0 ? (
+                        <Table.Row>
+                          <Table.Cell colSpan={6} className={s.missing}>
+                            Belum ada catatan audit pada sesi ini.
+                          </Table.Cell>
+                        </Table.Row>
+                      ) : (
+                        filteredAudit.map((item) => (
+                          <Table.Row key={item.id}>
+                            <Table.Cell>{renderVal(formatWita(item.occurredAt))}</Table.Cell>
+                            <Table.Cell>{item.action}</Table.Cell>
+                            <Table.Cell>
+                              {item.targetType} ·{" "}
+                              <span className={s.codeMono}>{item.targetId}</span>
+                            </Table.Cell>
+                            <Table.Cell>{ROLE_LABELS[item.actorRole] ?? item.actorRole}</Table.Cell>
+                            <Table.Cell>
+                              <Badge
+                                variant={
+                                  item.outcome === "DENIED" || item.outcome === "ERROR"
+                                    ? "error"
+                                    : item.outcome === "CONFLICT"
+                                      ? "warning"
+                                      : "success"
+                                }
+                              >
+                                {OUTCOME_LABELS[item.outcome] ?? item.outcome}
+                              </Badge>
+                            </Table.Cell>
+                            <Table.Cell className={s.codeMono}>{item.id}</Table.Cell>
+                          </Table.Row>
+                        ))
+                      )}
+                    </Table.Body>
+                  </Table>
+                </div>
+              </LayerCard>
             )}
           </>
         )}

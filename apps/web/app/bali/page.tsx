@@ -1,4 +1,3 @@
-import "@fontsource-variable/newsreader/standard.css";
 import { BaliExplorer } from "@/features/regions/BaliExplorer";
 import { rainNetwork } from "@/fixtures/hujan-hulu";
 

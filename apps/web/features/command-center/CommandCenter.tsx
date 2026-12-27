@@ -6,21 +6,20 @@ import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpRight,
-  CalendarDays,
-  CircleHelp,
+  CalendarBlank,
+  CaretDown,
+  ClipboardText,
   CloudRain,
-  Info,
+  Crosshair,
   Database,
-  ChevronDown,
-  PanelLeft,
-  PanelRight,
-  Map as MapIcon,
-  Workflow,
-  ClipboardList,
-  ScanSearch,
-  TriangleAlert,
+  GitBranch,
+  MapTrifold,
+  Question,
+  SidebarSimple,
+  Warning,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
+import { Button, LinkButton } from "@cloudflare/kumo";
 import { Wordmark } from "@/components/Wordmark";
 import { formatDate, formatTime, type Gate, type Network, type PlanAction } from "@/domain";
 import { useDemo } from "../approval/DemoSession";
@@ -97,7 +96,11 @@ function SimulatedCommandCenter({
             }[data.state]
           }
         </h1>
-        {data.state !== "loading" && <a href="/command-center">Buka simulasi hujan hulu</a>}
+        {data.state !== "loading" && (
+          <LinkButton href="/command-center" variant="primary">
+            Buka simulasi hujan hulu
+          </LinkButton>
+        )}
       </main>
     );
   return <Workspace network={data.network} session={session} location={location} hour={hour} />;
@@ -260,83 +263,102 @@ function Workspace({
       }}
     >
       <header className={s.header}>
-        <Link href="/" aria-label="Beranda Subakti">
+        <Link href="/" className={s.brandLink} aria-label="Beranda Subakti">
           <Wordmark />
         </Link>
-        <button className={s.area} onClick={() => open("coverage")} aria-haspopup="dialog">
-          Bali <span>/</span> Tukad Badung <ChevronDown size={16} />
-        </button>
-        <span className={s.mode}>Simulasi</span>
-        <Link className={s.public} href="/command-center?mode=live">
-          Mode API nyata
-        </Link>
-        <Link className={s.public} href="/master-data">
-          Master data
-        </Link>
-        <a
-          className={s.public}
-          href="/status/tukad-badung-gajah-mada"
-          target="_blank"
-          rel="noopener"
+        <button
+          type="button"
+          className={s.area}
+          onClick={() => open("coverage")}
+          aria-haspopup="dialog"
         >
-          Status publik <ArrowUpRight size={16} />
-        </a>
-        <button type="button" className={s.help} aria-label="Panduan" onClick={() => open("guide")}>
-          <CircleHelp size={19} />
-          <span>Panduan</span>
+          Bali <span>/</span> Tukad Badung <CaretDown size={13} aria-hidden="true" />
         </button>
+        <div className={s.headerActions}>
+          <LinkButton variant="ghost" size="sm" href="/command-center?mode=live" className={s.pub}>
+            Mode API nyata
+          </LinkButton>
+          <LinkButton variant="ghost" size="sm" href="/master-data" className={s.pub}>
+            Master data
+          </LinkButton>
+          <a
+            className={s.ghostAnchor}
+            href="/status/tukad-badung-gajah-mada"
+            target="_blank"
+            rel="noopener"
+          >
+            Status publik <ArrowUpRight size={13} aria-hidden="true" />
+          </a>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={s.help}
+            aria-label="Panduan"
+            onClick={() => open("guide")}
+            icon={<Question size={16} aria-hidden="true" />}
+          >
+            <span>Panduan</span>
+          </Button>
+        </div>
       </header>
+
       <div className={s.context}>
         <button
-          className={s.foldLeft}
+          type="button"
+          className={s.foldBtn}
           aria-label="Panel jaringan"
           aria-expanded={left}
-          title="Panel jaringan"
           onClick={() => setLeft(!left)}
         >
-          <PanelLeft size={20} />
+          <SidebarSimple size={16} aria-hidden="true" />
         </button>
         <h1>
           <button
+            type="button"
             className={s.choose}
-            title="Pilih lokasi"
             aria-haspopup="dialog"
             onClick={() => open("list")}
           >
             {gate ? gate.id + " · " + gate.name : segment.name}
-            <ChevronDown size={18} />
+            <CaretDown size={14} aria-hidden="true" />
           </button>
         </h1>
-        <div className={s.switcher} role="group" aria-label="Jenis peta">
-          <button aria-pressed={!city} onClick={() => setCity(false)}>
-            <Workflow size={16} />
+        <div
+          className={s.segmented}
+          role="group"
+          aria-label="Jenis peta"
+          data-active={city ? "1" : "0"}
+        >
+          <button type="button" aria-pressed={!city} onClick={() => setCity(false)}>
+            <GitBranch size={13} aria-hidden="true" />
             Skema
           </button>
-          <button aria-pressed={city} onClick={() => setCity(true)}>
-            <MapIcon size={16} />
+          <button type="button" aria-pressed={city} onClick={() => setCity(true)}>
+            <MapTrifold size={13} aria-hidden="true" />
             Wilayah
           </button>
         </div>
         <div className={s.summary}>
           <span>
-            <CloudRain size={19} />
+            <CloudRain size={14} aria-hidden="true" />
             Hujan hulu <strong>{slot.rain == null ? "—" : slot.rain + " mm/jam"}</strong>
           </span>
           <span>
-            <CalendarDays size={17} />
+            <CalendarBlank size={14} aria-hidden="true" />
             {formatDate(timestamp)} <strong>{time} WITA</strong>
           </span>
         </div>
         <button
+          type="button"
           className={s.foldRight}
-          title="Panel rincian"
           aria-label="Panel rincian"
           aria-expanded={right}
           onClick={() => setRight(!right)}
         >
-          <PanelRight size={20} />
+          <SidebarSimple size={16} weight="duotone" aria-hidden="true" />
         </button>
       </div>
+
       <main id="pusat" className={s.workspace}>
         <aside className={s.operations} aria-label="Operasi">
           <Risk
@@ -348,25 +370,24 @@ function Workspace({
           />
           <NetworkList {...shared} />
         </aside>
+
         <div className={s.compact} data-incomplete={unavailable}>
           {unavailable ? (
-            <p role="status">
-              {network.stale ? "Data kedaluwarsa" : "Prakiraan tidak lengkap"}. Rencana belum bisa
-              disusun.
-            </p>
+            <p role="status">{network.stale ? "Data kedaluwarsa" : "Prakiraan tidak lengkap"}.</p>
           ) : (
-            <button className={s.alert} onClick={peakView}>
-              <TriangleAlert size={16} />
-              Risiko hilir · Gajah Mada <span>15.00–17.00</span>
+            <button type="button" className={s.alert} onClick={peakView}>
+              <Warning size={14} aria-hidden="true" />
+              Gajah Mada <span>15.00–17.00</span>
             </button>
           )}
-          <button type="button" className={s.primary} onClick={start} disabled={unavailable}>
-            {plan ? "Buka rencana" : "Susun rencana AI"} <ArrowRight size={17} />
-          </button>
+          <Button variant="primary" size="sm" onClick={start} disabled={unavailable}>
+            {plan ? "Buka rencana" : "Susun rencana AI"}
+          </Button>
         </div>
+
         <div className={s.atlas}>
           {comparing && (
-            <div className={s.comparison}>
+            <div className={s.comparison} data-active={proposed ? "1" : "0"}>
               <button type="button" aria-pressed={!proposed} onClick={() => setProposed(false)}>
                 Jadwal awal
               </button>
@@ -398,9 +419,10 @@ function Workspace({
             }}
           />
         </div>
+
         <aside className={s.decision} aria-label="Rincian dan keputusan" ref={aside} tabIndex={-1}>
           {plan && (
-            <div className={s.panelTabs}>
+            <div className={s.panelTabs} data-active={panel === "plan" ? "1" : "0"}>
               <button
                 type="button"
                 aria-pressed={panel === "detail"}
@@ -417,81 +439,82 @@ function Workspace({
               </button>
             </div>
           )}
-          {panel === "plan" && !plan ? (
-            <div className={s.intro}>
-              <h2>Rencana air Tukad Badung</h2>
-              <p>
-                Anda sedang melihat {segment.name}. AI meninjau seluruh jaringan, dari sawah di hulu
-                hingga kawasan perdagangan Gajah Mada di hilir.
-              </p>
-              <Risk
+          <div
+            className={s.panelMotion}
+            key={plan && panel === "plan" ? "plan" : "detail-" + selected}
+          >
+            {panel === "plan" && !plan ? (
+              <div className={s.intro}>
+                <h2>Rencana air Tukad Badung</h2>
+                <p>Pilih waktu puncak lalu jalankan simulasi untuk melihat usulan jadwal pintu.</p>
+                <Risk
+                  network={network}
+                  plan={null}
+                  onStart={start}
+                  onPeak={() => {
+                    peakView();
+                    if (window.innerWidth < 1024) navigate("peta");
+                  }}
+                />
+              </div>
+            ) : plan && panel === "plan" ? (
+              <Workbench
+                segment={segment}
                 network={network}
-                plan={null}
-                onStart={start}
-                onPeak={() => {
-                  peakView();
+                plan={plan}
+                timestamp={timestamp}
+                onInspect={(index) => {
+                  seek(index);
+                  setSelected("hilir");
+                  map.current?.locate("hilir");
                   if (window.innerWidth < 1024) navigate("peta");
                 }}
+                onAction={dispatch}
+                onPause={() => setPlaying(false)}
               />
-              <p>
-                Simulasi ini memakai contoh jadwal. Koordinator meninjau usulan, lalu petugas
-                memeriksa kesiapan pintu air.
-              </p>
-            </div>
-          ) : plan && panel === "plan" ? (
-            <Workbench
-              segment={segment}
-              network={network}
-              plan={plan}
-              timestamp={timestamp}
-              onInspect={(index) => {
-                seek(index);
-                setSelected("hilir");
-                map.current?.locate("hilir");
-                if (window.innerWidth < 1024) navigate("peta");
-              }}
-              onAction={dispatch}
-              onPause={() => setPlaying(false)}
-            />
-          ) : (
-            <Inspector {...shared} onSchedule={open} onInfo={() => open("guide")} />
-          )}
+            ) : (
+              <Inspector {...shared} onSchedule={open} onInfo={() => open("guide")} />
+            )}
+          </div>
         </aside>
       </main>
+
       <footer className={s.footer}>
         <span>
-          <Database size={13} />
-          {network.source} · {network.stale ? formatDate(network.updatedAt) + " · " : ""}Diperbarui{" "}
+          <Database size={12} aria-hidden="true" />
+          {network.source} · {network.stale ? formatDate(network.updatedAt) + " · " : ""}
           {formatTime(network.updatedAt)} WITA
         </span>
-        <span>
-          <Info size={14} />
-          Model ilustratif, bukan peringatan resmi
-        </span>
+        <span>Simulasi ilustratif · Bukan peringatan resmi</span>
       </footer>
+
       <nav aria-label="Menu ponsel" className={s.dock}>
         <button
+          type="button"
           aria-current={view === "peta" ? "page" : undefined}
           onClick={() => navigate("peta")}
         >
-          <MapIcon />
+          <MapTrifold size={19} aria-hidden="true" />
           Peta
         </button>
         <button
+          type="button"
           aria-current={view === "lokasi" ? "page" : undefined}
           onClick={() => showAside("detail")}
         >
-          <ScanSearch />
+          <Crosshair size={19} aria-hidden="true" />
           Rincian
         </button>
         <button
+          type="button"
           aria-current={view === "rencana" ? "page" : undefined}
           onClick={() => showAside("plan")}
         >
-          <ClipboardList />
+          <ClipboardText size={19} aria-hidden="true" />
           Rencana AI
         </button>
       </nav>
+
       <dialog
         onClose={() => {
           if (dialogView === "coverage") setDialogView("guide");
@@ -502,26 +525,36 @@ function Workspace({
       >
         <div className={s.dialogTitle}>
           <h2 id="overlay-title">{title}</h2>
-          <button type="button" aria-label="Tutup" onClick={() => dialog.current?.close()}>
-            <X size={20} />
-          </button>
+          <Button
+            variant="ghost"
+            shape="square"
+            size="sm"
+            aria-label="Tutup"
+            onClick={() => dialog.current?.close()}
+            icon={<X size={16} aria-hidden="true" />}
+          />
         </div>
         {dialogView === "coverage" ? (
-          <div className={s.intro}>
+          <div className={s.dialogBody}>
             <BaliOverview />
-            <Link href={"/bali?lokasi=" + encodeURIComponent(segment.id) + "&jam=" + index}>
+            <LinkButton
+              href={"/bali?lokasi=" + encodeURIComponent(segment.id) + "&jam=" + index}
+              variant="secondary"
+              size="sm"
+            >
               Buka peta Bali dan akses wilayah
-            </Link>{" "}
-            <p>Saat ini simulasi tersedia untuk satu jaringan air di Denpasar.</p>
-            <button type="button" className={s.corridor} onClick={() => open("list")}>
-              Tukad Badung · Denpasar <ArrowRight size={18} />
+            </LinkButton>
+            <button type="button" className={s.corridorRow} onClick={() => open("list")}>
+              <span>Tukad Badung · Denpasar</span>
+              <ArrowRight size={15} aria-hidden="true" />
             </button>
-            <p>
-              Pilih salah satu dari lima saluran atau empat pintu air. Sawah berada di hulu dan zona
-              penyangga. Gajah Mada adalah kawasan perdagangan di hilir.
-            </p>
-            <a href="/status/tukad-badung-gajah-mada" target="_blank" rel="noopener">
-              Status publik Tukad Badung ↗
+            <a
+              className={s.dialogLink}
+              href="/status/tukad-badung-gajah-mada"
+              target="_blank"
+              rel="noopener"
+            >
+              Status publik Tukad Badung <ArrowUpRight size={13} aria-hidden="true" />
             </a>
           </div>
         ) : dialogView === "guide" ? (
@@ -531,10 +564,8 @@ function Workspace({
         ) : (
           <div className={s.schedule}>
             <p>
-              {formatDate(timestamp)} · {comparing && proposed ? planName : "Jadwal awal"} ·
-              Simulasi
+              {formatDate(timestamp)} · {comparing && proposed ? planName : "Jadwal awal"}
             </p>
-            <p>Pilih jam untuk melihat kondisi pada peta.</p>
             <div>
               {slots.map((item, i) => (
                 <button

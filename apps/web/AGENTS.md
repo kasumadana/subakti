@@ -28,8 +28,9 @@ Do not commit private local documents, credentials or generated output.
 Use TypeScript, two-space indentation and the repository Prettier configuration.
 Run `pnpm format` before submitting changes and `pnpm format:check` to verify.
 Use Indonesian UI copy with explicit units, WITA timestamps and data provenance.
-Use Atkinson Hyperlegible Next for operational UI and Newsreader for landing
-and public location headings. Preserve the map-first Atlas Tata Air composition.
+Use `@cloudflare/kumo` components (wrapped with `KumoProviders` for `LinkProvider` and `TooltipProvider`), CSS Modules + `styles/tokens.css`, and `@phosphor-icons/react`.
+Use `Inter Variable` for all UI and headings and `JetBrains Mono Variable` (`tabular-nums`) for operational metrics, timestamps, and IDs.
+Keep a border-light daylight hierarchy (`#fcfcfd` canvas, `#ffffff` main surface, `#f6f8fa` side rails, `#eaeef2` single hairlines, Tirta Cerulean `#0c6b78` brand accent), concise Indonesian copy without kicker labels above headings, and purposeful `140ms–220ms` interaction motion respecting `prefers-reduced-motion`.
 
 Keep selected time and feature synchronized across map, list, detail and
 timeline. Provide keyboard access and visible focus. Never treat missing data
@@ -58,7 +59,7 @@ The frontend is currently in a **staged transition** from local simulation to re
 - **Agent guardrails:**
   - Never delete `services/mock.ts` or `fixtures/` before their replacement backend endpoints exist in `develop`.
   - Never silently fall back to mock data when a real API call fails.
-  - Preserve the Atlas Tata Air design system (CSS Modules + `styles/tokens.css`, Atkinson Hyperlegible Next / Newsreader, no Tailwind CSS, no AI-slop cards/gradients).
+  - Preserve the Tirta Kumo Console design system (`@cloudflare/kumo`, `@phosphor-icons/react`, CSS Modules + `styles/tokens.css`, `Inter Variable` / `JetBrains Mono Variable`, Daylight Alabaster `#fcfcfd` / `#ffffff` / `#f6f8fa` + Tirta Cerulean `#0c6b78`, border-light layout, concise copy without kickers or AI-slop gradients).
 
 ## Verification
 

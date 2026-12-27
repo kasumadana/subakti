@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  ArrowRight,
   ArrowUpRight,
-  CalendarDays,
+  ArrowsClockwise,
+  CalendarBlank,
   CloudRain,
   Database,
-  RefreshCw,
-} from "lucide-react";
+  GitBranch,
+  MapTrifold,
+} from "@phosphor-icons/react";
+import { Badge, Button, LinkButton } from "@cloudflare/kumo";
 import { Wordmark } from "@/components/Wordmark";
 import { formatDate, formatTime, type Network, type Plan, type PlanAction } from "@/domain";
 import { fetchSession, loginDemo, logoutSession, type SessionInfoResponse } from "@/services/auth";
@@ -608,15 +610,12 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         <h1>{boot === "unauth" ? "Masuk untuk mode API nyata" : "Layanan API belum siap"}</h1>
         {bootError && <p role="alert">{bootError}</p>}
         <div className={s.liveActions}>
-          <button
-            type="button"
-            className={s.primary}
-            disabled={demoBusy}
-            onClick={() => void handleDemoLogin()}
-          >
+          <Button variant="primary" loading={demoBusy} onClick={() => void handleDemoLogin()}>
             {demoBusy ? "Memproses…" : "Masuk Mode Demo (Koordinator 1)"}
-          </button>
-          <Link href="/command-center">Kembali ke simulasi lokal</Link>
+          </Button>
+          <LinkButton href="/command-center" variant="secondary">
+            Kembali ke simulasi lokal
+          </LinkButton>
         </div>
       </main>
     );
@@ -649,22 +648,23 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
     };
   const activeSlug =
     corridors.find((c) => c.corridorId === corridorId)?.publicSlug ?? "tukad-badung-gajah-mada";
-  const corridorBadge =
-    corridors.length > 1 ? `${corridors.length} koridor aktif` : "Pilot aktif · multi-koridor siap";
   const MapView = city ? CityMap : CorridorMap;
 
   return (
     <div className={s.shell} data-view="peta" data-left="true" data-right="true">
       <header className={s.header}>
-        <Link href="/" aria-label="Beranda Subakti">
+        <Link href="/" className={s.brandLink} aria-label="Beranda Subakti">
           <Wordmark />
         </Link>
+        <span className={s.crumbSep} aria-hidden="true">
+          /
+        </span>
         <label className="sr-only" htmlFor="live-corridor-select">
           Pilih koridor aktif
         </label>
         <select
           id="live-corridor-select"
-          className={s.area}
+          className={s.areaSelect}
           value={corridorId}
           onChange={(e) => handleCorridorChange(e.target.value)}
         >
@@ -678,61 +678,76 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
             <option value={corridorId}>{network.name}</option>
           )}
         </select>
-        <span className={s.corridorBadge}>{corridorBadge}</span>
-        <span className={s.mode}>API · {session?.mode}</span>
-        {session?.mode !== "SANDBOX" && session?.user.role === "COORDINATOR" && (
-          <button
-            type="button"
-            className={s.public}
-            disabled={busy}
-            onClick={() => void handleEnterSandbox()}
+        <div className={s.headerActions}>
+          {session?.mode !== "SANDBOX" && session?.user.role === "COORDINATOR" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={s.pub}
+              disabled={busy}
+              onClick={() => void handleEnterSandbox()}
+            >
+              Mode Sandbox
+            </Button>
+          )}
+          <LinkButton variant="ghost" size="sm" href="/command-center" className={s.pub}>
+            Simulasi
+          </LinkButton>
+          <LinkButton variant="ghost" size="sm" href="/master-data" className={s.pub}>
+            Master data
+          </LinkButton>
+          <a
+            className={s.ghostAnchor}
+            href={`/status/${encodeURIComponent(activeSlug)}`}
+            target="_blank"
+            rel="noopener"
           >
-            Mode Sandbox
-          </button>
-        )}
-        <Link className={s.public} href="/command-center">
-          Simulasi
-        </Link>
-        <Link className={s.public} href="/master-data">
-          Master data
-        </Link>
-        <a
-          className={s.public}
-          href={`/status/${encodeURIComponent(activeSlug)}`}
-          target="_blank"
-          rel="noopener"
-        >
-          Status publik <ArrowUpRight size={16} />
-        </a>
-        <button type="button" className={s.public} onClick={() => void handleLogout()}>
-          Keluar
-        </button>
+            Status publik <ArrowUpRight size={13} aria-hidden="true" />
+          </a>
+          <Button variant="ghost" size="sm" onClick={() => void handleLogout()}>
+            Keluar
+          </Button>
+        </div>
       </header>
       <div className={s.context}>
         <h1>{gate ? `${gate.id} · ${gate.name}` : segment.name}</h1>
-        <div className={s.switcher} role="group" aria-label="Jenis peta">
-          <button aria-pressed={!city} onClick={() => setCity(false)}>
+        <div
+          className={s.segmented}
+          role="group"
+          aria-label="Jenis peta"
+          data-active={city ? "1" : "0"}
+        >
+          <button type="button" aria-pressed={!city} onClick={() => setCity(false)}>
+            <GitBranch size={13} aria-hidden="true" />
             Skema
           </button>
-          <button aria-pressed={city} onClick={() => setCity(true)}>
+          <button type="button" aria-pressed={city} onClick={() => setCity(true)}>
+            <MapTrifold size={13} aria-hidden="true" />
             Wilayah
           </button>
         </div>
         <div className={s.summary}>
           <span>
-            <CloudRain size={19} />
+            <CloudRain size={14} aria-hidden="true" />
             Hujan hulu <strong>{slot?.rain == null ? "—" : `${slot.rain} mm/jam`}</strong>
           </span>
           <span>
-            <CalendarDays size={17} />
+            <CalendarBlank size={14} aria-hidden="true" />
             {slot ? `${formatDate(slot.timestamp)} ${formatTime(slot.timestamp)} WITA` : "—"}
           </span>
         </div>
       </div>
       <main id="pusat" className={s.workspace}>
         <aside className={s.operations} aria-label="Operasi">
-          <section className={s.risk}>
-            <h2>Orkestrator Agen AI</h2>
+          <section className={s.focusCard}>
+            <div className={s.focusTop}>
+              <h2 className={s.focusLabel}>Orkestrator Agen AI</h2>
+              {session?.mode && (
+                <Badge variant={session.mode === "SANDBOX" ? "warning" : "teal-subtle"}>
+                  {session.mode}
+                </Badge>
+              )}
+            </div>
             <label htmlFor="live-instruction" className="sr-only">
               Instruksi koordinator
             </label>
@@ -772,32 +787,35 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
                     </label>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  className={s.sandboxReset}
+                <Button
+                  variant="secondary"
+                  size="sm"
                   disabled={busy}
                   onClick={() => void handleResetSandbox()}
+                  className={s.fullBtn}
                 >
                   Reset Sandbox
-                </button>
+                </Button>
               </div>
             )}
-            <button
-              type="button"
-              className={s.primary}
-              disabled={busy}
+            <Button
+              variant="primary"
+              loading={busy}
               onClick={() => void handleStartRun()}
+              className={s.fullBtn}
             >
-              {busy ? "Memproses…" : "Susun rencana AI"} <ArrowRight size={17} />
-            </button>
-            <button
-              type="button"
-              className={s.textButton}
+              {busy ? "Memproses…" : "Susun rencana AI"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={busy}
+              icon={<ArrowsClockwise size={14} aria-hidden="true" />}
               onClick={() => void handleRefreshWeather()}
+              className={s.ghostAction}
             >
-              <RefreshCw size={14} /> Perbarui cuaca
-            </button>
+              Perbarui cuaca
+            </Button>
             {notice && (
               <p role="status" className={s.liveNotice}>
                 {notice}
@@ -829,7 +847,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         </aside>
         <div className={s.atlas}>
           {comparing && (
-            <div className={s.comparison}>
+            <div className={s.comparison} data-active={proposed ? "1" : "0"}>
               <button type="button" aria-pressed={!proposed} onClick={() => setProposed(false)}>
                 Jadwal awal
               </button>
@@ -870,7 +888,7 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
         </div>
         <aside className={s.decision} aria-label="Rincian dan keputusan">
           {plan && (
-            <div className={s.panelTabs}>
+            <div className={s.panelTabs} data-active={panel === "plan" ? "1" : "0"}>
               <button
                 type="button"
                 aria-pressed={panel === "detail"}
@@ -887,38 +905,43 @@ export function LiveCommandCenter({ location, hour }: { location?: string; hour?
               </button>
             </div>
           )}
-          {plan && panel === "plan" ? (
-            <Workbench
-              segment={segment}
-              network={network}
-              plan={plan}
-              timestamp={slot.timestamp}
-              onInspect={(i) => {
-                setTimestamp(slots[i].timestamp);
-                setSelected("hilir");
-              }}
-              onAction={(a) => void handleAction(a)}
-              onPause={() => setPlaying(false)}
-            />
-          ) : (
-            <Inspector
-              network={network}
-              selected={selected}
-              segment={segment}
-              slot={slot}
-              onSelect={setSelected}
-              onSchedule={() => setPanel("plan")}
-              onInfo={() => {}}
-            />
-          )}
+          <div
+            className={s.panelMotion}
+            key={plan && panel === "plan" ? "plan" : "detail-" + selected}
+          >
+            {plan && panel === "plan" ? (
+              <Workbench
+                segment={segment}
+                network={network}
+                plan={plan}
+                timestamp={slot.timestamp}
+                onInspect={(i) => {
+                  setTimestamp(slots[i].timestamp);
+                  setSelected("hilir");
+                }}
+                onAction={(a) => void handleAction(a)}
+                onPause={() => setPlaying(false)}
+              />
+            ) : (
+              <Inspector
+                network={network}
+                selected={selected}
+                segment={segment}
+                slot={slot}
+                onSelect={setSelected}
+                onSchedule={() => setPanel("plan")}
+                onInfo={() => {}}
+              />
+            )}
+          </div>
         </aside>
       </main>
       <footer className={s.footer}>
         <span>
-          <Database size={13} />
+          <Database size={12} aria-hidden="true" />
           {network.source} · {network.version}
         </span>
-        <span>Data aktual dari FastAPI BE-03/BE-04</span>
+        <span>Sumber server terverifikasi · Bukan peringatan resmi</span>
       </footer>
     </div>
   );

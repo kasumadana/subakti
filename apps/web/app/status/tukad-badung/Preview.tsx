@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { ArrowsClockwise, WarningCircle } from "@phosphor-icons/react";
+import { Badge, Banner, Button } from "@cloudflare/kumo";
 import { formatDate, formatTime } from "@/domain";
 import { CorridorMap } from "@/features/corridor/CorridorMap";
 import { ApiError } from "@/services/http";
@@ -17,15 +18,10 @@ const FRESHNESS_LABELS: Record<PublicCorridorResponse["freshness"], string> = {
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-  SYNTHETIC_DEMO_FIXTURE: "Contoh simulasi sintetis",
-  DEMO_SOLVER: "Solver demo Subakti",
+  SYNTHETIC_DEMO_FIXTURE: "Contoh simulasi",
+  DEMO_SOLVER: "Solver demo",
   OPEN_METEO: "Open-Meteo",
   OPERATIONAL: "Operasional",
-};
-
-const GEOMETRY_LABELS: Record<string, string> = {
-  SCHEMATIC_ONLY: "Skematik saja",
-  GEOJSON_LINE: "Garis GeoJSON",
 };
 
 const witaDateTime = new Intl.DateTimeFormat("id-ID", {
@@ -81,7 +77,7 @@ function PublicMap({ data }: { data: PublicCorridorResponse }) {
       </div>
       {slot && schedule.length > 1 && (
         <label className={styles.hour}>
-          Jam jadwal · {formatTime(slot.slotStart)} WITA
+          <span>Jam jadwal · {formatTime(slot.slotStart)} WITA</span>
           <input
             type="range"
             min={0}
@@ -92,10 +88,6 @@ function PublicMap({ data }: { data: PublicCorridorResponse }) {
           />
         </label>
       )}
-      <p>
-        Pilih titik untuk melihat saluran dan pintu terkait. Garis putus-putus menunjukkan jaringan
-        skematik tanpa data risiko langsung.
-      </p>
     </div>
   );
 }
@@ -147,29 +139,36 @@ export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string })
   }, [slug]);
 
   if (state.kind === "loading") {
-    return <p role="status">Memuat jadwal publik…</p>;
+    return (
+      <p className={styles.loading} role="status">
+        Memuat jadwal publik…
+      </p>
+    );
   }
 
   if (state.kind === "error") {
     return (
-      <section className={styles.errorBox} role="alert">
-        <h2>Status publik belum dapat dimuat</h2>
-        <p>{state.message}</p>
-        <p>
-          Halaman ini hanya menampilkan data terverifikasi dari server dan tidak memakai jadwal
-          simulasi lokal saat API tidak tersedia.
-        </p>
-        <button
-          type="button"
-          className={styles.reload}
-          onClick={() => {
-            setState({ kind: "loading" });
-            void load();
-          }}
-        >
-          <RefreshCw size={15} />
-          Muat ulang
-        </button>
+      <section role="alert" className={styles.errorWrap}>
+        <Banner
+          variant="error"
+          icon={<WarningCircle size={18} weight="fill" aria-hidden="true" />}
+          description={state.message}
+          title="Status publik belum dapat dimuat"
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<ArrowsClockwise size={14} aria-hidden="true" />}
+              onClick={() => {
+                setState({ kind: "loading" });
+                void load();
+              }}
+            >
+              Muat ulang
+            </Button>
+          }
+        />
+        <h2 className="sr-only">Status publik belum dapat dimuat</h2>
       </section>
     );
   }
@@ -179,27 +178,30 @@ export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string })
 
   if (!published) {
     return (
-      <section>
-        <h2>Belum ada jadwal final</h2>
-        <p>{data.modelStatus.note}</p>
-        <div className={styles.facts}>
-          <span>Koridor: {data.corridor.name}</span>
-          <span>Sumber: {SOURCE_LABELS[data.source] ?? data.source}</span>
-          <span>Kesegaran: {FRESHNESS_LABELS[data.freshness]}</span>
+      <section className={styles.statusStack}>
+        <div className={styles.headBlock}>
+          <h2>Belum ada jadwal final</h2>
+          <p className={styles.meta}>{data.modelStatus.note}</p>
+          <div className={styles.badges}>
+            <Badge variant="secondary">{data.corridor.name}</Badge>
+            <Badge variant="secondary">{SOURCE_LABELS[data.source] ?? data.source}</Badge>
+            <Badge variant="neutral">{FRESHNESS_LABELS[data.freshness]}</Badge>
+          </div>
         </div>
         <PublicMap data={data} />
-        <p>{data.usageNotice}</p>
-        <button
-          type="button"
-          className={styles.reload}
-          onClick={() => {
-            setState({ kind: "loading" });
-            void load();
-          }}
-        >
-          <RefreshCw size={15} />
-          Muat ulang
-        </button>
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<ArrowsClockwise size={14} aria-hidden="true" />}
+            onClick={() => {
+              setState({ kind: "loading" });
+              void load();
+            }}
+          >
+            Muat ulang
+          </Button>
+        </div>
       </section>
     );
   }
@@ -213,46 +215,51 @@ export function Preview({ slug = "tukad-badung-gajah-mada" }: { slug?: string })
     data.source === "DEMO_SOLVER";
 
   return (
-    <section>
-      <h2>{isDemoSeed ? "Jadwal final simulasi" : "Jadwal final koridor"}</h2>
-      <p className={styles.meta}>
-        {data.corridor.name}
-        {data.effectiveFrom ? ` · Berlaku ${formatDate(data.effectiveFrom)}` : ""}
-        {data.versionNumber != null ? ` · Versi ${data.versionNumber}` : ""}
-        {data.publishedAt ? ` · Terbit ${formatWitaDateTime(data.publishedAt)}` : ""}
-      </p>
-      <div className={styles.facts}>
-        <span>Sumber: {SOURCE_LABELS[data.source] ?? data.source}</span>
-        <span>Kesegaran: {FRESHNESS_LABELS[data.freshness]}</span>
-        <span>Geometri: {GEOMETRY_LABELS[data.geometryMode] ?? data.geometryMode}</span>
-      </div>
-      <p>{data.modelStatus.note}</p>
-      {data.curatedSummary && <p className={styles.summary}>{data.curatedSummary}</p>}
+    <div className={styles.statusStack}>
+      <section className={styles.headBlock}>
+        <div className={styles.titleRow}>
+          <h2>{isDemoSeed ? "Jadwal final simulasi" : "Jadwal final koridor"}</h2>
+          <Badge variant={isDemoSeed ? "warning" : "success"}>
+            {FRESHNESS_LABELS[data.freshness]}
+          </Badge>
+        </div>
+        <p className={styles.meta}>
+          {data.corridor.name}
+          {data.effectiveFrom ? ` · Berlaku ${formatDate(data.effectiveFrom)}` : ""}
+          {data.versionNumber != null ? ` · Versi ${data.versionNumber}` : ""}
+          {data.publishedAt ? ` · Terbit ${formatWitaDateTime(data.publishedAt)}` : ""}
+        </p>
+        {data.curatedSummary && <p className={styles.summary}>{data.curatedSummary}</p>}
+      </section>
+
       <PublicMap data={data} />
-      <table>
-        <caption>Bukaan temuku per jam</caption>
-        <thead>
-          <tr>
-            <th scope="col">Jam WITA</th>
-            {gates.map((gate) => (
-              <th scope="col" key={gate}>
-                {gate}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {schedule.map(({ slotStart, openings }) => (
-            <tr key={slotStart}>
-              <th scope="row">{formatTime(slotStart)}</th>
+
+      <div className={styles.tableWrap}>
+        <table>
+          <caption>Bukaan temuku per jam</caption>
+          <thead>
+            <tr>
+              <th scope="col">Jam WITA</th>
               {gates.map((gate) => (
-                <td key={gate}>{openings[gate] == null ? "—" : `${openings[gate]}%`}</td>
+                <th scope="col" key={gate}>
+                  {gate}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {schedule.map(({ slotStart, openings }) => (
+              <tr key={slotStart}>
+                <th scope="row">{formatTime(slotStart)}</th>
+                {gates.map((gate) => (
+                  <td key={gate}>{openings[gate] == null ? "—" : `${openings[gate]}%`}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className={styles.meta}>{data.usageNotice}</p>
-    </section>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowRight, Plus, X } from "lucide-react";
+import { ArrowRight, Plus, X } from "@phosphor-icons/react";
 import { guards, type Draft, type Branch } from "./regions";
 import s from "./regions.module.css";
 
@@ -70,7 +70,7 @@ export function ChannelEditor({ draft, save }: { draft: Draft; save: (draft: Dra
             {item.gate} · {item.guard}
           </span>
           <span>
-            <ArrowRight size={16} />
+            <ArrowRight size={14} aria-hidden="true" />
             {item.parcels.join(", ") || "Tanpa petak sawah"}
           </span>
           <b>Ubah saluran</b>
@@ -78,7 +78,7 @@ export function ChannelEditor({ draft, save }: { draft: Draft; save: (draft: Dra
       ))}
       {branches.length < guards.length ? (
         <button className={s.text} onClick={() => open(branches.length)}>
-          <Plus size={18} />
+          <Plus size={15} aria-hidden="true" />
           Tambah saluran
         </button>
       ) : (
@@ -90,7 +90,7 @@ export function ChannelEditor({ draft, save }: { draft: Draft; save: (draft: Dra
             {removing ? "Hapus saluran?" : current ? "Ubah saluran" : "Tambah saluran"}
           </h2>
           <button aria-label="Tutup" onClick={() => dialog.current?.close()}>
-            <X size={20} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         {removing && current ? (

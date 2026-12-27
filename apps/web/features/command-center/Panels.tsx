@@ -1,19 +1,20 @@
 import { useState } from "react";
 import {
-  ArrowDownWideNarrow,
   ArrowRight,
-  ChevronRight,
-  CircleCheck,
-  CircleHelp,
-  CloudRainWind,
-  Dam,
-  Landmark,
+  Bank,
+  CaretRight,
+  CheckCircle,
+  CloudRain,
   MapPin,
-  Sprout,
-  Store,
-  TriangleAlert,
+  Plant,
+  Question,
+  SlidersHorizontal,
+  SortDescending,
+  Storefront,
+  Warning,
   Waves,
-} from "lucide-react";
+} from "@phosphor-icons/react";
+import { Badge, Button } from "@cloudflare/kumo";
 import {
   band,
   formatTime,
@@ -27,13 +28,20 @@ import { statusText } from "../corridor/network";
 import s from "./command.module.css";
 
 const nextStep = {
-  running: "Baca contoh analisis agen AI, lalu tinjau jadwal yang diusulkan.",
-  draft: "Bandingkan aliran dan kondisi sawah sebelum menyetujui jadwal.",
-  invalid: "Perbaiki bukaan yang ditandai sebelum melanjutkan.",
-  pending: "Periksa kesiapan setiap pintu. Laporkan jika ada yang tersumbat.",
-  replanning: "Periksa jadwal pengganti. Persetujuan sebelumnya tidak berlaku lagi.",
-  final: "Jadwal simulasi sudah final. Buka status publik untuk melihat jadwal.",
+  running: "Tinjau jejak agen, lalu buka draf.",
+  draft: "Periksa dampak saluran sebelum menyetujui.",
+  invalid: "Perbaiki bukaan yang ditandai.",
+  pending: "Menunggu konfirmasi kesiapan tiap pintu.",
+  replanning: "Periksa jadwal pengganti.",
+  final: "Jadwal simulasi siap dilihat di status publik.",
 };
+
+function bandBadgeVariant(level: ReturnType<typeof band>) {
+  if (level === "limit") return "error" as const;
+  if (level === "watch") return "warning" as const;
+  if (level === "safe") return "success" as const;
+  return "secondary" as const;
+}
 
 export function Risk({
   network,
@@ -51,55 +59,68 @@ export function Risk({
   const risk = network.baseline.filter((slot) => (slot.loads.hilir ?? 0) > 100);
   const missing = network.baseline.some((slot) => slot.rain == null || slot.downstreamRain == null);
   const disabled = missing || network.stale;
-  if (plan)
+
+  if (plan) {
+    const step = {
+      running: 0,
+      replanning: 0,
+      draft: 1,
+      invalid: 1,
+      pending: 2,
+      final: 3,
+    }[plan.status];
     return (
-      <section className={s.risk}>
-        <h2 className={s.progress}>Alur keputusan</h2>
+      <section className={s.focusCard}>
+        <h2 className={s.focusLabel}>Alur keputusan</h2>
         <ol className={s.sequence}>
-          {["Analisis AI", "Tinjau jadwal", "Cek kesiapan", "Jadwal final"].map((label, i) => {
-            const step = { running: 0, replanning: 0, draft: 1, invalid: 1, pending: 2, final: 3 }[
-              plan.status
-            ];
-            return (
-              <li key={label} aria-current={i === step ? "step" : undefined} data-done={i < step}>
-                <span>{i < step ? "✓" : i + 1}</span>
-                {label}
-              </li>
-            );
-          })}
+          {["Analisis AI", "Tinjau jadwal", "Cek kesiapan", "Jadwal final"].map((label, i) => (
+            <li key={label} aria-current={i === step ? "step" : undefined} data-done={i < step}>
+              <span>{i < step ? "✓" : i + 1}</span>
+              {label}
+            </li>
+          ))}
         </ol>
-        <p className={s.steps}>{nextStep[plan.status]}</p>
+        <p className={s.focusNote}>{nextStep[plan.status]}</p>
         {!active && (
-          <button type="button" className={s.textButton} onClick={onStart}>
-            Buka rencana <ArrowRight size={16} />
-          </button>
+          <Button variant="secondary" size="sm" onClick={onStart} className={s.fullBtn}>
+            Buka rencana
+          </Button>
         )}
       </section>
     );
+  }
+
   return (
-    <section className={s.risk}>
-      <h2>
-        <TriangleAlert size={19} />
-        {disabled ? "Periksa data" : "Beban berlebih"}
-      </h2>
-      <div className={s.event}>
-        <strong>
-          {network.stale ? "Data kedaluwarsa" : missing ? "Prakiraan tidak lengkap" : "Gajah Mada"}
-        </strong>
+    <section className={s.focusCard} data-tone={disabled ? "warn" : "danger"}>
+      <div className={s.focusTop}>
+        <span className={disabled ? s.toneWarn : s.toneDanger}>
+          <Warning size={14} weight="fill" aria-hidden="true" />
+          {disabled ? "Periksa data" : "Beban berlebih"}
+        </span>
         {!disabled && risk.length > 0 && (
-          <button type="button" onClick={onPeak} aria-label="Lihat jam puncak Gajah Mada">
+          <button
+            type="button"
+            className={s.peakLink}
+            onClick={onPeak}
+            aria-label="Lihat jam puncak Gajah Mada"
+          >
             {formatTime(risk[0].timestamp)}–{formatTime(risk[risk.length - 1].timestamp)} WITA
           </button>
         )}
-        <p>
-          {disabled
-            ? "Penyusunan rencana menunggu data lengkap dan terbaru."
-            : "AI mengusulkan jadwal pintu. Anda meninjau dampaknya pada hilir dan sawah."}
-        </p>
       </div>
-      <button type="button" className={s.primary} onClick={onStart} disabled={disabled}>
-        Susun rencana AI <ArrowRight size={18} />
-      </button>
+      <strong className={s.focusTitle}>
+        {network.stale ? "Data kedaluwarsa" : missing ? "Prakiraan tidak lengkap" : "Gajah Mada"}
+      </strong>
+      {disabled && <p className={s.focusNote}>Menunggu data lengkap dan terbaru.</p>}
+      <Button
+        variant="primary"
+        size="base"
+        onClick={onStart}
+        disabled={disabled}
+        className={s.fullBtn}
+      >
+        Susun rencana AI
+      </Button>
     </section>
   );
 }
@@ -117,23 +138,25 @@ export function NetworkList({ network, selected, segment, slot, onSelect }: Pane
   const [sorted, setSorted] = useState(true);
   const segments = [...network.segments];
   if (sorted) segments.sort((a, b) => (slot.loads[b.id] ?? -1) - (slot.loads[a.id] ?? -1));
+
   return (
-    <section className={s.list}>
-      <div className={s.listTitle}>
-        <h2>Jaringan air</h2>
+    <section className={s.directory} aria-label="Daftar jaringan air">
+      <div className={s.directoryHead}>
+        <h2>Jaringan</h2>
         {tab === "segment" && (
           <button
             type="button"
+            className={s.iconBtn}
             aria-pressed={sorted}
             aria-label="Urutkan menurut beban"
-            title={sorted ? "Urutkan dari hulu" : "Urutkan menurut beban"}
             onClick={() => setSorted(!sorted)}
           >
-            <ArrowDownWideNarrow size={18} />
+            <SortDescending size={15} aria-hidden="true" />
           </button>
         )}
       </div>
-      <div className={s.tabs}>
+
+      <div className={s.dirSwitch} data-active={tab === "gate" ? "1" : "0"}>
         <button type="button" onClick={() => setTab("segment")} aria-pressed={tab === "segment"}>
           Saluran
         </button>
@@ -141,6 +164,7 @@ export function NetworkList({ network, selected, segment, slot, onSelect }: Pane
           Temuku
         </button>
       </div>
+
       <div className={s.rows}>
         {tab === "segment"
           ? segments.map(({ id, name }) => {
@@ -153,8 +177,8 @@ export function NetworkList({ network, selected, segment, slot, onSelect }: Pane
                   aria-pressed={segment.id === id}
                   data-band={band(load)}
                 >
-                  <i />
-                  {name}
+                  <i aria-hidden="true" />
+                  <span>{name}</span>
                   <span className="sr-only">{statusText[band(load)]}</span>
                   <strong>{load == null ? "—" : load + "%"}</strong>
                 </button>
@@ -167,15 +191,14 @@ export function NetworkList({ network, selected, segment, slot, onSelect }: Pane
                 onClick={() => onSelect(id)}
                 aria-pressed={selected === id}
               >
-                <Dam size={15} />
-                {id} · {name}
+                <SlidersHorizontal size={13} aria-hidden="true" />
+                <span>
+                  <code className={s.gateCode}>{id}</code> · {name}
+                </span>
                 <strong>{slot.openings[id]}%</strong>
               </button>
             ))}
       </div>
-      <p className={s.rowNote}>
-        {tab === "segment" ? "Beban" : "Bukaan"} · {formatTime(slot.timestamp)} WITA
-      </p>
     </section>
   );
 }
@@ -201,37 +224,45 @@ export function Inspector({
   const isGate = selected === gate?.id;
   const clusters = network.clusters.filter((c) => c.segmentId === segment.id);
   const parcels = network.parcels.filter((p) => p.segmentId === segment.id);
+
   return (
     <div className={s.inspector}>
-      <section data-band={level}>
-        <div className={s.inspectTitle}>
-          <h2>{isGate ? "Temuku " + gate.id : segment.name}</h2>
-          <button type="button" onClick={onInfo} aria-label="Informasi beban saluran">
-            <CircleHelp size={18} />
-          </button>
+      <section className={s.inspectorSec} data-band={level}>
+        <div className={s.inspectorTitleRow}>
+          <div>
+            <h2>{isGate ? "Temuku " + gate.id : segment.name}</h2>
+            <p className={s.description}>
+              {isGate ? "Pintu pembagi di " + segment.name : segment.description}
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            shape="square"
+            size="sm"
+            onClick={onInfo}
+            aria-label="Informasi beban saluran"
+            icon={<Question size={16} aria-hidden="true" />}
+          />
         </div>
-        <p className={s.description}>
-          {isGate ? "Pintu pembagi air di " + segment.name : segment.description}
-        </p>
-        <div className={s.readout}>
+
+        <div className={s.readout} data-band={level}>
           <strong>
             {isGate ? slot.openings[gate.id] + "%" : value == null ? "—" : value + "%"}
           </strong>
           {isGate ? (
-            <span>Bukaan terjadwal</span>
+            <Badge variant="secondary">Bukaan terjadwal</Badge>
           ) : (
-            <span>
-              {level === "limit" && <TriangleAlert size={16} />}
-              {statusText[level]}
-            </span>
+            <Badge variant={bandBadgeVariant(level)}>{statusText[level]}</Badge>
           )}
         </div>
+
         {!isGate && value != null && (
-          <div className={s.gauge} aria-hidden="true">
+          <div className={s.gauge} data-band={level} aria-hidden="true">
             <i style={{ width: Math.min(100, value / 1.5) + "%" }} />
             <span />
           </div>
         )}
+
         <dl className={s.facts}>
           {isGate && (
             <div>
@@ -256,17 +287,13 @@ export function Inspector({
             <dd>{flow(segment.capacity)}</dd>
           </div>
         </dl>
-        <p className={s.modelNote}>
-          {segment.capacity == null
-            ? "Kapasitas kolam belum tersedia. Persentase di peta hanya ilustrasi."
-            : "sm = satuan model simulasi."}
-        </p>
       </section>
+
       {gate && (
-        <section>
-          <h3>
-            <Dam size={18} />
-            {isGate ? "Saluran terkait" : "Pintu air (temuku)"}
+        <section className={s.inspectorSec}>
+          <h3 className={s.secHead}>
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            {isGate ? "Saluran terkait" : "Temuku"}
           </h3>
           <button
             type="button"
@@ -275,17 +302,23 @@ export function Inspector({
           >
             <span>{isGate ? segment.name : gate.id + " · " + gate.name}</span>
             {isGate ? null : <b>{slot.openings[gate.id]}%</b>}
-            <ChevronRight size={16} />
+            <CaretRight size={14} aria-hidden="true" />
           </button>
-          <button type="button" className={s.textButton} onClick={() => onSchedule(gate)}>
-            Lihat jadwal bukaan <ArrowRight size={16} />
-          </button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onSchedule(gate)}
+            className={s.ghostAction}
+          >
+            Lihat jadwal bukaan <ArrowRight size={13} aria-hidden="true" />
+          </Button>
         </section>
       )}
+
       {clusters.length > 0 && (
-        <section>
-          <h3>
-            <Store size={18} />
+        <section className={s.inspectorSec}>
+          <h3 className={s.secHead}>
+            <Storefront size={14} aria-hidden="true" />
             Kawasan ekonomi
           </h3>
           <dl className={s.facts}>
@@ -296,15 +329,13 @@ export function Inspector({
               </div>
             ))}
           </dl>
-          <p className={s.note}>
-            Data contoh. Usaha bisa tercatat di kedua kawasan. Dampak belum dihitung.
-          </p>
         </section>
       )}
+
       {parcels.length > 0 && (
-        <section>
-          <h3>
-            <Sprout size={18} />
+        <section className={s.inspectorSec}>
+          <h3 className={s.secHead}>
+            <Plant size={14} aria-hidden="true" />
             Petak Subak
           </h3>
           <dl className={s.facts}>
@@ -320,10 +351,11 @@ export function Inspector({
           </dl>
         </section>
       )}
+
       {!gate && (
-        <section>
-          <h3>
-            <CloudRainWind size={18} />
+        <section className={s.inspectorSec}>
+          <h3 className={s.secHead}>
+            <CloudRain size={14} aria-hidden="true" />
             {slot.isPastObservation ? "Hujan tercatat" : "Prakiraan hujan"}
           </h3>
           <dl className={s.facts}>
@@ -346,40 +378,32 @@ export function Info() {
   return (
     <div className={s.guide}>
       <p>
-        Anda berperan sebagai koordinator. Hujan di hulu bisa membuat saluran Gajah Mada meluap.
-        Tugas Anda adalah meninjau pembagian air untuk sawah dan kawasan hilir.
+        Tinjau hujan di hulu, periksa beban saluran di hilir, lalu sesuaikan jadwal pintu air
+        sebelum disetujui bersama petugas lapangan.
       </p>
       <h3>
-        <MapPin size={18} />
-        Pilih lokasi dan jam
+        <MapPin size={15} aria-hidden="true" />
+        Pilih lokasi & jam
+      </h3>
+      <p>Klik titik di peta atau daftar kiri, lalu geser grafik waktu ke pukul 16.00 WITA.</p>
+      <h3>
+        <Waves size={15} aria-hidden="true" />
+        Beban saluran
+      </h3>
+      <p>Angka di atas 100% berarti batas aman terlampaui (bukan peluang banjir).</p>
+      <h3>
+        <CheckCircle size={15} aria-hidden="true" />
+        Alur keputusan
       </h3>
       <p>
-        Ketuk nama lokasi untuk membuka daftar saluran dan pintu air (temuku), atau pilih titik di
-        peta. Geser grafik ke pukul 16.00 WITA untuk melihat puncak hujan dalam simulasi.
+        Tekan <strong>Susun rencana AI</strong>, lalu <strong>Tinjau draf</strong> untuk
+        membandingkan jadwal sebelum menyetujui.
       </p>
       <h3>
-        <Waves size={18} />
-        Baca beban saluran
-      </h3>
-      <p>
-        Persentase membandingkan debit proyeksi dengan kapasitas aman model. Angka di atas 100%
-        berarti kapasitas terlampaui. Angka ini tidak menunjukkan peluang banjir.
-      </p>
-      <h3>
-        <CircleCheck size={18} />
-        Tinjau keputusan
-      </h3>
-      <p>
-        Di ponsel, buka menu Rencana AI. Tekan <strong>Susun rencana AI</strong> untuk melihat
-        contoh kerja agen, lalu <strong>Tinjau draf</strong>. Bandingkan jadwal awal dengan usulan
-        di peta. Anda bisa mengubah atau menolak draf. Setelah disetujui, jadwal masih menunggu
-        konfirmasi petugas.
-      </p>
-      <h3>
-        <Landmark size={18} />
+        <Bank size={15} aria-hidden="true" />
         Batas penggunaan
       </h3>
-      <p>Simulasi ini tidak memberikan peringatan resmi atau petunjuk pengoperasian pintu air.</p>
+      <p>Simulasi ini bukan peringatan resmi atau panduan operasi lapangan.</p>
     </div>
   );
 }

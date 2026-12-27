@@ -1,23 +1,20 @@
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, Minus, Plus } from "lucide-react";
+import { ArrowRight, Minus, Plus } from "@phosphor-icons/react";
+import { LinkButton } from "@cloudflare/kumo";
 import { formatTime, type Network } from "@/domain";
 import s from "./landing.module.css";
 
 export type ProposedLoad = { timestamp: string; load: number | null };
 
 const phases = [
-  [
-    "Agen meninjau prakiraan",
-    "Agen AI dirancang untuk memeriksa hujan di hulu dan mencari jam saat aliran di hilir bisa melampaui kapasitas saluran.",
-  ],
+  ["Agen meninjau prakiraan", "Memeriksa hujan hulu dan mendeteksi jam kritis di saluran hilir."],
   [
     "Agen menyiapkan usulan",
-    "Di Tukad Badung, agen membandingkan kebutuhan air sawah di hulu dengan daya tampung saluran di kawasan niaga Gajah Mada. Usulan diperiksa ulang sebelum diajukan.",
+    "Menyeimbangkan pasokan sawah Subak dengan daya tampung drainase Gajah Mada.",
   ],
   [
     "Koordinator memutuskan",
-    "Koordinator bisa mengubah, menolak, atau menyetujui draf. Jadwal baru berlaku setelah petugas mengonfirmasi kesiapan. Jika ada sumbatan, rencana perlu ditinjau ulang.",
+    "Koordinator meninjau draf, lalu jadwal berlaku setelah petugas mengonfirmasi kesiapan.",
   ],
 ];
 
@@ -40,27 +37,33 @@ export function AgentStory({
     (sample.before ?? -1) > (best.before ?? -1) ? sample : best,
   );
   const comparing = active !== 0;
+
   return (
     <>
       <h2>
         AI mengusulkan jadwal.
         <br />
-        <em>Manusia memutuskan.</em>
+        <span>Manusia memutuskan.</span>
       </h2>
+
       <div className={s.example}>
         <div className={s.phases}>
           {phases.map(([title, body], i) => (
-            <div key={title}>
+            <div key={title} className={s.phaseItem} data-open={active === i}>
               <h3>
                 <button
+                  type="button"
                   aria-expanded={active === i}
-                  aria-disabled={active === i}
                   aria-controls={"tahap-" + i}
                   onClick={() => setActive(i)}
                 >
-                  <span>{i + 1}</span>
-                  {title}
-                  {active === i ? <Minus size={20} /> : <Plus size={20} />}
+                  <span className={s.phaseNum}>0{i + 1}</span>
+                  <span>{title}</span>
+                  {active === i ? (
+                    <Minus size={16} aria-hidden="true" />
+                  ) : (
+                    <Plus size={16} aria-hidden="true" />
+                  )}
                 </button>
               </h3>
               <p id={"tahap-" + i} hidden={active !== i}>
@@ -69,12 +72,20 @@ export function AgentStory({
             </div>
           ))}
         </div>
+
         <figure className={s.chart}>
-          <figcaption>Beban saluran Gajah Mada · Simulasi</figcaption>
+          <div className={s.chartHead}>
+            <figcaption>Beban Gajah Mada (WITA)</figcaption>
+            <div className={s.key}>
+              <span className={s.keyInitial}>Awal</span>
+              {comparing && <span className={s.keyProposed}>Usulan</span>}
+            </div>
+          </div>
+
           <div className={s.plot} aria-hidden="true">
-            <span className={s.limit}>Batas aman 100%</span>
+            <span className={s.limit}>Batas 100%</span>
             {samples.map(({ time, before, after }, i) => (
-              <div key={time}>
+              <div key={time} className={s.barGroup}>
                 {before != null && <i style={{ height: before / 1.5 + "%" }} />}
                 {comparing && after != null && (
                   <i className={s.proposed} style={{ height: after / 1.5 + "%" }} />
@@ -83,11 +94,8 @@ export function AgentStory({
               </div>
             ))}
           </div>
-          <div className={s.key}>
-            Jadwal awal {comparing && <span>Usulan</span>}
-            <span>WITA</span>
-          </div>
-          <p aria-live="polite">
+
+          <p className={s.chartSummary} aria-live="polite">
             {peak.before == null ? (
               "Proyeksi belum tersedia."
             ) : (
@@ -96,10 +104,11 @@ export function AgentStory({
                 {comparing &&
                   (peak.after == null
                     ? " Usulan belum tersedia."
-                    : " Pada contoh usulan, bebannya " + peak.after + "%.")}
+                    : ` Pada contoh usulan, bebannya ${peak.after}%.`)}
               </>
             )}
           </p>
+
           <table className="sr-only">
             <caption>Persentase terhadap kapasitas aman</caption>
             <thead>
@@ -121,11 +130,13 @@ export function AgentStory({
           </table>
         </figure>
       </div>
+
       <div className={s.tryDemo}>
-        <Link className={s.primary} href={demo}>
-          Pilih jaringan air <ArrowRight size={19} />
-        </Link>
-        <p>Demo memakai skenario tetap. Agen AI dan alat optimasi belum terhubung.</p>
+        <LinkButton href={demo} variant="secondary" size="lg" className={s.lightCta}>
+          Pilih jaringan air
+          <ArrowRight size={15} aria-hidden="true" />
+        </LinkButton>
+        <p>Skenario simulasi tetap. Bukan peringatan resmi.</p>
       </div>
     </>
   );

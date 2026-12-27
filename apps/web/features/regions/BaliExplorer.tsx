@@ -3,15 +3,16 @@ import { useCallback, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  ArrowRight,
   ArrowLeft,
+  ArrowRight,
+  CaretRight,
+  Check,
   MapPin,
   Plus,
-  UsersRound,
-  Check,
-  ChevronRight,
+  UsersThree,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
+import { Button, LinkButton } from "@cloudflare/kumo";
 import { ChannelEditor } from "./ChannelEditor";
 import { rainNetwork } from "@/fixtures/hujan-hulu";
 import { GateTask } from "../approval/GateTask";
@@ -122,15 +123,16 @@ export function BaliExplorer({ context }: Props) {
         <Link href="/" aria-label="Beranda Subakti">
           <Wordmark />
         </Link>
-        <span>Mode simulasi</span>
-        <button
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={() => access.current?.showModal()}
           aria-haspopup="dialog"
           disabled={editing}
+          icon={<UsersThree size={15} aria-hidden="true" />}
         >
-          <UsersRound size={18} />
-          {roles[role][0]} <ChevronRight size={16} />
-        </button>
+          {roles[role][0]} <CaretRight size={13} aria-hidden="true" />
+        </Button>
       </header>
       <div className={s.layout}>
         <IslandMap
@@ -161,7 +163,7 @@ export function BaliExplorer({ context }: Props) {
                   setError("");
                 }}
               >
-                <ArrowLeft size={17} /> Batal
+                <ArrowLeft size={15} aria-hidden="true" /> Batal
               </button>
               <h1>{selected ? "Ubah jaringan" : "Tambah jaringan"}</h1>
               <p>Gunakan data contoh. Draf hanya tersimpan selama halaman ini terbuka.</p>
@@ -235,7 +237,7 @@ export function BaliExplorer({ context }: Props) {
                 </strong>
               )}
               <button className={s.primary}>
-                Simpan draf <Check size={18} />
+                Simpan draf <Check size={16} aria-hidden="true" />
               </button>
             </form>
           ) : (
@@ -243,17 +245,20 @@ export function BaliExplorer({ context }: Props) {
               <h1>Jaringan air Bali</h1>
               <p>
                 {managing
-                  ? "Siapkan jaringan dan penugasan sebelum data diperiksa tim lapangan."
+                  ? "Siapkan draf jaringan dan penugasan."
                   : role === "guard"
-                    ? "Simulasi tugas penjaga untuk satu pintu air."
+                    ? "Tugas kesiapan satu pintu air."
                     : role === "visitor"
-                      ? "Lihat informasi yang sudah diterbitkan untuk masyarakat."
-                      : "Pilih lokasi untuk meninjau aliran air dan usulan jadwal dari AI."}
+                      ? "Jadwal terbit untuk masyarakat."
+                      : "Pilih lokasi untuk membuka pusat kendali."}
               </p>
               {managing && !selected && (
                 <>
-                  <button
-                    className={s.primary}
+                  <Button
+                    variant="primary"
+                    size="base"
+                    className={s.fullBtn}
+                    icon={<Plus size={15} aria-hidden="true" />}
                     onClick={() => {
                       setSelected(null);
                       setEditing(true);
@@ -261,20 +266,20 @@ export function BaliExplorer({ context }: Props) {
                       window.scrollTo(0, 0);
                     }}
                   >
-                    <Plus size={19} /> Tambah jaringan
-                  </button>
-                  <p className={s.note}>
-                    Simulasi pengelola. Draf hilang jika halaman ditutup atau dimuat ulang.
-                  </p>
+                    Tambah jaringan
+                  </Button>
+                  <p className={s.note}>Draf sementara di halaman ini.</p>
                 </>
               )}
               {selected ? (
-                <article className={s.network}>
-                  <button className={s.text} onClick={showPilot}>
-                    <ArrowLeft size={16} /> Semua jaringan
+                <section className={s.network}>
+                  <button type="button" className={s.text} onClick={showPilot}>
+                    <ArrowLeft size={14} aria-hidden="true" /> Semua jaringan
                   </button>
                   <h2>{selected.name}</h2>
-                  <p role="status">Draf lokal · Belum aktif</p>
+                  <p role="status" className={s.draftStatus}>
+                    Draf lokal · Belum aktif
+                  </p>
                   <dl>
                     {[
                       ["Wilayah", selected.district],
@@ -290,12 +295,9 @@ export function BaliExplorer({ context }: Props) {
                     ))}
                   </dl>
                   <ChannelEditor key={selected.name} draft={selected} save={storeDraft} />
-                  <p className={s.note}>
-                    Tim lapangan masih perlu memeriksa lokasi, kapasitas dan penugasan. Draf belum
-                    memberi akses atau menjalankan AI.
-                  </p>
-                  <button
-                    className={s.primary}
+                  <Button
+                    variant="primary"
+                    className={s.fullBtn}
                     onClick={() => {
                       setPoint(selected.point);
                       setEditing(true);
@@ -303,17 +305,19 @@ export function BaliExplorer({ context }: Props) {
                     }}
                   >
                     Ubah draf
-                  </button>
-                </article>
+                  </Button>
+                </section>
               ) : (
                 <>
-                  <article className={s.network}>
-                    <h2 tabIndex={-1} ref={pilot}>
-                      Tukad Badung
-                    </h2>
-                    <div className={s.place}>
-                      <MapPin size={16} />
-                      Denpasar · Data simulasi
+                  <section className={s.network}>
+                    <div className={s.networkHead}>
+                      <h2 tabIndex={-1} ref={pilot}>
+                        Tukad Badung
+                      </h2>
+                      <div className={s.place}>
+                        <MapPin size={13} aria-hidden="true" />
+                        Denpasar · Simulasi
+                      </div>
                     </div>
                     {role === "guard" ? (
                       <>
@@ -342,12 +346,15 @@ export function BaliExplorer({ context }: Props) {
                           />
                         ) : (
                           <>
-                            <p>
-                              Belum ada jadwal yang disetujui. Untuk mencoba tugas penjaga, susun
-                              dan setujui rencana sebagai koordinator terlebih dahulu.
+                            <p className={s.hint}>
+                              Belum ada jadwal disetujui. Susun rencana sebagai koordinator dulu.
                             </p>
-                            <button className={s.text} onClick={() => change("coordinator")}>
-                              Coba sebagai koordinator <ArrowRight size={16} />
+                            <button
+                              type="button"
+                              className={s.text}
+                              onClick={() => change("coordinator")}
+                            >
+                              Coba sebagai koordinator <ArrowRight size={14} aria-hidden="true" />
                             </button>
                           </>
                         )}
@@ -379,8 +386,10 @@ export function BaliExplorer({ context }: Props) {
                                   : rainNetwork.baseline[hour].loads[zone] + "%"}
                               </strong>
                             </div>
-                            <Link
-                              className={s.primary}
+                            <LinkButton
+                              variant="primary"
+                              size="lg"
+                              className={s.fullBtn}
                               href={
                                 "/command-center?lokasi=" +
                                 zone +
@@ -389,34 +398,41 @@ export function BaliExplorer({ context }: Props) {
                                 (plan ? "#rencana" : "")
                               }
                             >
-                              {plan ? "Lanjutkan rencana" : "Buka pusat kendali"}{" "}
-                              <ArrowRight size={19} />
-                            </Link>
+                              {plan ? "Lanjutkan rencana" : "Buka pusat kendali"}
+                              <ArrowRight size={15} aria-hidden="true" />
+                            </LinkButton>
                           </>
                         ) : (
-                          <p>
-                            Jaringan ini menghubungkan irigasi sawah di hulu dengan drainase
-                            perkotaan di hilir.
+                          <p className={s.hint}>
+                            Menghubungkan irigasi hulu dan drainase kota di hilir.
                           </p>
                         )}
                       </>
                     )}
                     <Link className={s.text} href={publicUrl}>
-                      Lihat status publik <ArrowRight size={16} />
+                      Lihat status publik <ArrowRight size={14} aria-hidden="true" />
                     </Link>
-                  </article>
+                  </section>
                   {managing &&
                     drafts.map((item) => (
-                      <button key={item.name} className={s.draft} onClick={() => setSelected(item)}>
-                        {item.name} · Draf <ChevronRight size={17} />
+                      <button
+                        type="button"
+                        key={item.name}
+                        className={s.draft}
+                        onClick={() => setSelected(item)}
+                      >
+                        {item.name} · Draf <CaretRight size={14} aria-hidden="true" />
                       </button>
                     ))}
                 </>
               )}
               {!managing && (
                 <aside className={s.about}>
-                  Saat ini hanya Tukad Badung yang tersedia untuk simulasi.
-                  <button className={s.text} onClick={() => access.current?.showModal()}>
+                  <button
+                    type="button"
+                    className={s.text}
+                    onClick={() => access.current?.showModal()}
+                  >
                     Bagaimana akses wilayah diatur?
                   </button>
                 </aside>
@@ -429,7 +445,7 @@ export function BaliExplorer({ context }: Props) {
         <div>
           <h2 id="role-title">Coba peran lain</h2>
           <button aria-label="Tutup" onClick={() => access.current?.close()}>
-            <X size={21} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <p>
@@ -442,7 +458,11 @@ export function BaliExplorer({ context }: Props) {
               <strong>{roles[key][0]}</strong>
               {roles[key][1]}
             </span>
-            {role === key ? <Check size={19} /> : <ChevronRight size={18} />}
+            {role === key ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <CaretRight size={15} aria-hidden="true" />
+            )}
           </button>
         ))}
       </dialog>

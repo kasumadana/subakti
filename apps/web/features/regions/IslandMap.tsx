@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Map as Atlas, Marker, NavigationControl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { LocateFixed } from "lucide-react";
+import { Crosshair } from "@phosphor-icons/react";
 import { demoLocations } from "@/fixtures/locations";
 import { extent, type Point, inView } from "./regions";
 import s from "./regions.module.css";
@@ -152,7 +152,7 @@ export default function IslandMap({
       ) : (
         <>
           <button className={s.reset} onClick={reset} title="Tampilkan seluruh Bali">
-            <LocateFixed size={20} />
+            <Crosshair size={16} aria-hidden="true" />
           </button>
           <div className={s.credit}>
             <span>

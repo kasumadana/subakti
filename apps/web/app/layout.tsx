@@ -1,19 +1,24 @@
-import { DemoSession } from "@/features/approval/DemoSession";
 import type { Metadata } from "next";
-import "@fontsource-variable/atkinson-hyperlegible-next/index.css";
+import "@fontsource-variable/inter/index.css";
+import "@fontsource-variable/jetbrains-mono/index.css";
+import "@cloudflare/kumo/styles/standalone";
 import "@/styles/tokens.css";
 import "@/styles/globals.css";
+import { KumoProviders } from "@/components/KumoProviders";
+import { DemoSession } from "@/features/approval/DemoSession";
 
 export const metadata: Metadata = {
-  title: { default: "Pusat kendali · Subakti", template: "%s · Subakti" },
-  description: "Prototipe tata air Subak dan pemantauan beban saluran Tukad Badung.",
+  title: { default: "Subakti", template: "%s · Subakti" },
+  description: "Pengelolaan jaringan irigasi Subak dan drainase perkotaan Bali.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id">
+    <html lang="id" data-theme="kumo" data-mode="light" data-scroll-behavior="smooth">
       <body>
-        <DemoSession>{children}</DemoSession>
+        <KumoProviders>
+          <DemoSession>{children}</DemoSession>
+        </KumoProviders>
       </body>
     </html>
   );

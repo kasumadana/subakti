@@ -21,9 +21,10 @@ Pengguna perlu menemukan **lokasi, waktu, kondisi, asal data dan tindakan beriku
 
 ## Tipografi dan warna
 
-- **Atkinson Hyperlegible Next** untuk seluruh operasi, legenda, angka, formulir, tombol dan teks isi. Gunakan angka tabular untuk data yang berubah per jam. **Newsreader** untuk judul pengantar dan lokasi publik. Muat lokal dan verifikasi berkas yang benar-benar dirender.
-- Pakai [token bersama](../apps/web/styles/tokens.css) dan [gaya global](../apps/web/styles/globals.css). Nilai acuan latar `#F5F3EC`, permukaan `#FFFEFA`, tinta `#202D2C`, merek `#215C68`. Variasi editorial di modul landing tidak mengubah warna status.
-- Acuan teks kerja 15–16 px, keterangan 13–14 px, judul panel 17–22 px. Pertahankan keterbacaan setelah pemuatan font, jangan memaksa ukuran sama untuk semua konteks. Gunakan langkah jarak 4/8/12/16/24/32/48/64 px dan area sentuh 44 px bila memungkinkan.
+- **Inter Variable** untuk seluruh antarmuka, judul, dan teks isi, serta **JetBrains Mono Variable** (`tabular-nums`) untuk metrik, waktu, dan ID operasional. Muat lokal dan verifikasi berkas font yang benar-benar dirender.
+- Pakai komponen **`@cloudflare/kumo`** (dengan `LinkProvider` + `TooltipProvider`), **`@phosphor-icons/react`**, [token bersama](../apps/web/styles/tokens.css), dan [gaya global](../apps/web/styles/globals.css). Nilai acuan kanvas `#fcfcfd`, permukaan utama `#ffffff`, panel samping `#f6f8fa`, hairline `#eaeef2`, tinta `#0f172a`, merek Tirta Cerulean `#0c6b78`, dan aksen laut dalam `#072a33`.
+- Utamakan hierarki tanpa border berlapis (permukaan datar dengan satu garis pemisah tipis), teks ringkas yang langsung ke inti, dan animasi interaksi halus `140–220 ms` (`cubic-bezier(0.16, 1, 0.3, 1)`) yang menghormati `prefers-reduced-motion`.
+- Acuan teks kerja 14–16 px, keterangan 12–13 px, judul panel 16–24 px. Gunakan langkah jarak 4/8/12/16/24/32/48/64 px dan area sentuh 44 px di mobile bila memungkinkan.
 - Ukur kontras, fokus, pembesaran teks, pengurangan animasi dan navigasi keyboard sesuai [WCAG 2.2](https://www.w3.org/TR/WCAG22/). Target kontras teks biasa minimal 4,5:1. Kepatuhan membutuhkan pengujian.
 
 | Beban model     | Label              | Token garis   | Arti                                                 |
@@ -39,7 +40,7 @@ Ambang warna ini mengikuti [fungsi presentasi](../apps/web/domain/index.ts). Jan
 
 1. Beri nama yang dipakai pengguna. Jelaskan temuku saat pertama muncul. Jelaskan perbedaan antara jadwal awal, bukaan aktual dan rencana yang diusulkan.
 2. Agen memperlihatkan tujuan, alat yang dijalankan dan hasil yang bisa diperiksa. Pengguna dapat mengoreksi. Tampilkan keterbatasan dan status simulasi dekat tindakan, bukan sekadar di footer.
-3. Hindari judul kecil dekoratif di atas heading, ikon AI dekoratif, deret kartu identik, panel bersarang, efek cahaya, kaca dan gradasi ungu. Utamakan hubungan visual saluran, waktu dan keputusan.
+3. Hindari judul kecil dekoratif di atas heading, ikon AI dekoratif, border berlapis, deret kartu identik, efek cahaya, kaca berlebihan dan gradasi ungu. Utamakan hubungan visual saluran, waktu dan keputusan.
 4. Di layar sempit, ringkas daftar menjadi pemilih, susun peta, timeline dan rincian secara vertikal. Fokus berpindah dengan jelas saat meninjau draf. Tombol tetap dapat dijangkau ketika papan ketik terbuka.
 5. Validasi dengan screenshot nyata 1440×900, 1366×768, 1280×720, 1024×768 dan 390×844. Sertakan kasus data hilang, label panjang, hambatan, perbandingan dan QR. Bedakan emulasi dari perangkat fisik.
 

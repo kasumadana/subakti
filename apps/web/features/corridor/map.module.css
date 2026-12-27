@@ -213,11 +213,10 @@
 .layerList,
 .tools > *,
 .legend {
-  background: var(--surface);
-  border-radius: 6px;
-  box-shadow:
-    0 1px 4px #2b3d3026,
-    0 0 0 1px #20362b1a;
+  background: rgb(255 255 255 / 96%);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
 }
 .layers > button,
 .tools button,
@@ -257,7 +256,7 @@
   overflow: hidden;
 }
 .tools div button + button {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-hairline);
 }
 .tools button:focus-visible,
 .layerList button:focus-visible {
@@ -303,9 +302,12 @@
 .caption {
   bottom: 0;
   right: 0;
-  font-size: 12px;
+  font-size: 11px;
+  font-family: var(--mono);
   padding: 2px 7px;
-  background: #fffefae8;
+  background: rgb(255 255 255 / 92%);
+  border-top: 1px solid var(--border-hairline);
+  border-left: 1px solid var(--border-hairline);
   color: var(--text-secondary);
 }
 @container (max-width: 600px) {

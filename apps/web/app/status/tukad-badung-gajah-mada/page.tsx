@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Info } from "lucide-react";
-import "@fontsource-variable/newsreader/standard.css";
+import { ArrowLeft, Info } from "@phosphor-icons/react/ssr";
 import { Wordmark } from "@/components/Wordmark";
 import { Preview } from "../tukad-badung/Preview";
 import styles from "../tukad-badung/public.module.css";
@@ -15,8 +14,8 @@ export default function TukadBadungGajahMadaStatusPage() {
         <Link href="/" aria-label="Beranda Subakti">
           <Wordmark />
         </Link>
-        <Link href="/command-center">
-          <ArrowLeft size={16} /> Pusat kendali
+        <Link href="/command-center" className={styles.backLink}>
+          <ArrowLeft size={15} aria-hidden="true" /> Pusat kendali
         </Link>
       </header>
       <main>
@@ -24,11 +23,9 @@ export default function TukadBadungGajahMadaStatusPage() {
           Tukad Badung, <span>Denpasar</span>
         </h1>
         <p className={styles.notice}>
-          <Info size={18} />
+          <Info size={16} aria-hidden="true" />
           <span>
-            <strong>Prototipe · Informasi publik.</strong> Jangan gunakan informasi ini sebagai
-            peringatan resmi atau panduan pengoperasian pintu air. Ikuti informasi BPBD dan BMKG
-            untuk kondisi nyata.
+            Prototipe informasi publik. Ikuti informasi resmi BPBD dan BMKG untuk kondisi lapangan.
           </span>
         </p>
         <Preview slug="tukad-badung-gajah-mada" />

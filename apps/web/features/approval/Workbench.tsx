@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
+  ArrowCounterClockwise,
   ArrowRight,
+  ArrowSquareOut,
   Check,
-  CircleAlert,
-  CircleCheck,
-  ExternalLink,
+  CheckCircle,
   Lock,
   LockOpen,
-  NotebookText,
-  RotateCcw,
+  Notebook,
+  WarningCircle,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
+import { Badge, Button, LinkButton } from "@cloudflare/kumo";
 import {
   formatDate,
   formatTime,
@@ -49,7 +49,7 @@ function Trace({ plan }: { plan: Plan }) {
       <p className={styles.note}>
         {plan.live
           ? "Jejak langsung dari orkestrator LangGraph melalui SSE."
-          : "Simulasi tanpa menjalankan AI atau optimasi."}
+          : "Simulasi lokal tanpa menjalankan AI."}
       </p>
     </>
   );
@@ -116,7 +116,7 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
           <span>{segment.name}</span>
           <strong className={styles.values}>
             {formatLoad(base.loads[segment.id])}
-            <ArrowRight size={15} aria-label="menjadi" />
+            <ArrowRight size={14} aria-label="menjadi" />
             {formatLoad(slot.loads[segment.id])}
           </strong>
         </div>
@@ -124,7 +124,7 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
       <div className={styles.row}>
         <span>Hilir · {downstream?.name}</span>
         <strong className={styles.values}>
-          {formatLoad(base.loads.hilir)} <ArrowRight size={15} aria-label="menjadi" />{" "}
+          {formatLoad(base.loads.hilir)} <ArrowRight size={14} aria-label="menjadi" />{" "}
           {formatLoad(slot.loads.hilir)}
         </strong>
       </div>
@@ -184,7 +184,9 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
               </span>
               <span aria-label={`Dasar ${base.openings[id]}%`}>{base.openings[id]}%</span>
               {blocked ? (
-                <span className={styles.blocked}>Terhambat · {opening}%</span>
+                <Badge variant="error" className={styles.blocked}>
+                  Terhambat · {opening}%
+                </Badge>
               ) : (
                 <>
                   <select
@@ -199,16 +201,22 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
                       </option>
                     ))}
                   </select>
-                  <button
-                    className={styles.icon}
+                  <Button
+                    variant={locked ? "secondary" : "ghost"}
+                    shape="square"
+                    size="sm"
                     disabled={slot.isPastObservation}
                     aria-pressed={locked}
                     aria-label={`${locked ? "Buka kunci" : "Kunci"} ${scope}`}
-                    title={`${locked ? "Buka kunci" : "Kunci"} bukaan ${opening}% untuk ${scope}`}
                     onClick={() => edit(opening, !locked)}
-                  >
-                    {locked ? <Lock size={17} /> : <LockOpen size={17} />}
-                  </button>
+                    icon={
+                      locked ? (
+                        <Lock size={14} aria-hidden="true" />
+                      ) : (
+                        <LockOpen size={14} aria-hidden="true" />
+                      )
+                    }
+                  />
                 </>
               )}
             </div>
@@ -216,7 +224,11 @@ function Draft({ network, plan, timestamp, onAction, segment }: Props) {
         })}
       </div>
       <p role="status" className={plan.issue ? styles.issue : styles.success}>
-        {plan.issue ? <CircleAlert size={18} /> : <CircleCheck size={18} />}
+        {plan.issue ? (
+          <WarningCircle size={16} aria-hidden="true" />
+        ) : (
+          <CheckCircle size={16} aria-hidden="true" />
+        )}
         {plan.issue ?? (plan.live ? "Lolos pemeriksaan server" : "Lolos pemeriksaan simulasi")}
       </p>
       {plan.live && <LiveMetrics plan={plan} />}
@@ -246,22 +258,22 @@ function Readiness({ plan, timestamp, network, report }: Props & { report: (id: 
               <small>{name}</small>
             </span>
             {plan.blocked === id ? (
-              <span className={styles.blocked}>Terhambat</span>
+              <Badge variant="error">Terhambat</Badge>
             ) : (
               <div className={styles.tools}>
                 {plan.ready.includes(id) && (
-                  <span className={styles.success}>
-                    <Check size={16} />
-                    Siap
-                  </span>
+                  <Badge variant="success">
+                    <Check size={12} aria-hidden="true" /> Siap
+                  </Badge>
                 )}
-                <button
-                  className={styles.ready}
+                <Button
+                  variant="secondary"
+                  size="sm"
                   aria-label={"Buka tugas " + id}
                   onClick={() => report(id)}
                 >
                   {plan.ready.includes(id) ? "Lihat" : "Buka tugas"}
-                </button>
+                </Button>
               </div>
             )}
           </li>
@@ -334,8 +346,8 @@ export function Workbench(props: Props) {
           <>
             {plan.blocked && (
               <p className={styles.issue}>
-                <CircleAlert size={18} /> {plan.blocked} terhambat. Tinjau ulang perubahan sebelum
-                menyetujui jadwal pengganti.
+                <WarningCircle size={16} aria-hidden="true" /> {plan.blocked} terhambat. Tinjau
+                ulang perubahan sebelum menyetujui jadwal pengganti.
               </p>
             )}
             {phase === "running" && !plan.live && (
@@ -384,7 +396,7 @@ export function Workbench(props: Props) {
             {phase === "final" && (
               <>
                 <p className={styles.success}>
-                  <CircleCheck size={18} /> {count} temuku siap
+                  <CheckCircle size={16} aria-hidden="true" /> {count} temuku siap
                 </p>
                 <p>
                   {plan.live
@@ -396,14 +408,14 @@ export function Workbench(props: Props) {
                 </p>
                 {plan.issue && (
                   <p className={styles.issue} role="alert">
-                    <CircleAlert size={18} /> {plan.issue}
+                    <WarningCircle size={16} aria-hidden="true" /> {plan.issue}
                   </p>
                 )}
               </>
             )}
             <div className={styles.links}>
               <button onClick={() => open({ type: "schedule" })}>
-                <NotebookText size={16} /> Jadwal 24 jam
+                <Notebook size={15} aria-hidden="true" /> Jadwal 24 jam
               </button>
               <button onClick={() => open({ type: "trace" })}>
                 {plan.live ? "Jejak agen AI" : "Jejak simulasi"}
@@ -415,8 +427,9 @@ export function Workbench(props: Props) {
       {phase !== "pending" && (
         <div className={styles.actions}>
           {reviewing && (
-            <button
-              className={styles.primary}
+            <Button
+              variant="primary"
+              className={styles.flexBtn}
               disabled={Boolean(plan.live && phase === "running")}
               onClick={() => onAction({ type: "review" })}
             >
@@ -424,44 +437,48 @@ export function Workbench(props: Props) {
                 "Menunggu agen selesai…"
               ) : (
                 <>
-                  Tinjau draf <ArrowRight size={17} />
+                  Tinjau draf <ArrowRight size={14} aria-hidden="true" />
                 </>
               )}
-            </button>
+            </Button>
           )}
           {phase === "draft" && (
             <>
-              <button className={styles.reject} onClick={() => open({ type: "reject" })}>
+              <Button variant="secondary-destructive" onClick={() => open({ type: "reject" })}>
                 Tolak
-              </button>
-              <button
-                className={styles.primary}
+              </Button>
+              <Button
+                variant="primary"
+                className={styles.flexBtn}
                 disabled={plan.status !== "draft" || Boolean(plan.issue)}
                 onClick={() => open({ type: "approve" })}
               >
                 Setujui rencana
-              </button>
+              </Button>
             </>
           )}
           {phase === "final" && (
             <div className={styles.finalActions}>
               {!plan.issue && (
-                <Link className={styles.primary} href={publicHref} target="_blank" rel="noopener">
-                  Lihat status publik <ExternalLink size={16} />
+                <LinkButton
+                  variant="primary"
+                  href={publicHref}
+                  target="_blank"
+                  rel="noopener"
+                  className={styles.fullLink}
+                >
+                  Lihat status publik <ArrowSquareOut size={14} aria-hidden="true" />
                   <span className="sr-only"> di tab baru</span>
-                </Link>
+                </LinkButton>
               )}
-              <button
-                className={styles.restart}
-                title={
-                  plan.live
-                    ? "Bersihkan tampilan rencana saat ini dan kembali ke kondisi jaringan"
-                    : "Hapus pratinjau publik simulasi ini dan kembali ke jadwal dasar"
-                }
+              <Button
+                variant="secondary"
+                icon={<ArrowCounterClockwise size={14} aria-hidden="true" />}
                 onClick={() => onAction({ type: "reset" })}
+                className={styles.fullLink}
               >
-                <RotateCcw size={16} /> Mulai ulang
-              </button>
+                Mulai ulang
+              </Button>
             </div>
           )}
         </div>
@@ -492,13 +509,14 @@ export function Workbench(props: Props) {
                   }[overlay.type]
                 }
               </h2>
-              <button
-                className={styles.icon}
+              <Button
+                variant="ghost"
+                shape="square"
+                size="sm"
                 aria-label="Tutup"
                 onClick={() => dialog.current?.close()}
-              >
-                <X size={20} />
-              </button>
+                icon={<X size={16} aria-hidden="true" />}
+              />
             </div>
             {overlay.type === "task" ? (
               <GateTask plan={plan} timestamp={timestamp} id={overlay.gateId} act={confirm} />
@@ -569,18 +587,18 @@ export function Workbench(props: Props) {
                   <p>Draf dan perubahan bukaan akan dibatalkan. Jadwal dasar tetap tersedia.</p>
                 )}
                 <div className={styles.actions}>
-                  <button className={styles.back} onClick={() => dialog.current?.close()}>
+                  <Button variant="secondary" onClick={() => dialog.current?.close()}>
                     Kembali
-                  </button>
+                  </Button>
                   {overlay.type === "approve" && (
-                    <button className={styles.primary} onClick={() => confirm({ type: "approve" })}>
+                    <Button variant="primary" onClick={() => confirm({ type: "approve" })}>
                       Setujui rencana
-                    </button>
+                    </Button>
                   )}
                   {overlay.type === "reject" && (
-                    <button className={styles.reject} onClick={() => confirm({ type: "reject" })}>
+                    <Button variant="destructive" onClick={() => confirm({ type: "reject" })}>
                       Tolak rencana
-                    </button>
+                    </Button>
                   )}
                 </div>
               </>

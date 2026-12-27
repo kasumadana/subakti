@@ -1,15 +1,15 @@
 import { useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from "react";
 import {
   Check,
-  Layers,
-  LocateFixed,
-  Maximize2,
-  Minimize2,
+  CornersIn,
+  CornersOut,
+  Crosshair,
   Minus,
   Plus,
-  Store,
+  Stack,
+  Storefront,
   Waves,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { band, type Network, type Slot } from "@/domain";
 import { Terrain } from "./Terrain";
 import { channels, water, statusText } from "./network";
@@ -267,7 +267,7 @@ export function CorridorMap({
           ))}
         {layers.urban && (
           <span className={s.city} style={position([748, 435])}>
-            <Store size={15} />
+            <Storefront size={14} aria-hidden="true" />
             Pasar Badung
           </span>
         )}
@@ -289,7 +289,7 @@ export function CorridorMap({
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
             >
-              <Layers size={17} /> Lapisan
+              <Stack size={16} aria-hidden="true" /> Lapisan
             </button>
             {open && (
               <div className={s.layerList}>
@@ -307,7 +307,11 @@ export function CorridorMap({
                     onClick={() => setLayers((prev) => ({ ...prev, [id]: !prev[id] }))}
                   >
                     {name}
-                    <Check size={16} style={{ visibility: layers[id] ? "visible" : "hidden" }} />
+                    <Check
+                      size={15}
+                      aria-hidden="true"
+                      style={{ visibility: layers[id] ? "visible" : "hidden" }}
+                    />
                   </button>
                 ))}
               </div>
@@ -319,7 +323,11 @@ export function CorridorMap({
               onClick={onExpand}
               title={expanded ? "Kecilkan peta" : "Perluas peta"}
             >
-              {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              {expanded ? (
+                <CornersIn size={16} aria-hidden="true" />
+              ) : (
+                <CornersOut size={16} aria-hidden="true" />
+              )}
             </button>
             <div>
               <button
@@ -328,7 +336,7 @@ export function CorridorMap({
                 disabled={view.zoom >= 3}
                 title="Perbesar"
               >
-                <Plus size={19} />
+                <Plus size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -336,7 +344,7 @@ export function CorridorMap({
                 disabled={view.zoom === 1}
                 title="Perkecil"
               >
-                <Minus size={19} />
+                <Minus size={16} aria-hidden="true" />
               </button>
             </div>
             <button
@@ -344,7 +352,7 @@ export function CorridorMap({
               onClick={() => setView(origin)}
               title="Kembali ke seluruh jaringan"
             >
-              <LocateFixed size={19} />
+              <Crosshair size={16} aria-hidden="true" />
             </button>
           </div>
         </>
@@ -352,7 +360,7 @@ export function CorridorMap({
       {!locationOnly && (
         <div className={s.legend} aria-label="Legenda beban terhadap kapasitas">
           <strong>
-            <Waves size={16} /> Beban
+            <Waves size={15} aria-hidden="true" /> Beban
           </strong>
           <span data-band="safe">&lt;80%</span>
           <span data-band="watch">80–100%</span>

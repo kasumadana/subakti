@@ -5,29 +5,34 @@ export function Wordmark() {
         display: "inline-flex",
         alignItems: "center",
         gap: 9,
-        color: "var(--brand-hover)",
-        fontSize: 26,
-        fontWeight: 730,
-        letterSpacing: "-1px",
+        color: "var(--text)",
+        fontFamily: "var(--sans)",
+        fontSize: 16,
+        fontWeight: 650,
+        letterSpacing: "-0.025em",
         lineHeight: 1,
+        whiteSpace: "nowrap",
       }}
     >
       <svg
         aria-hidden="true"
-        width="32"
-        height="32"
-        viewBox="0 0 32 32"
+        width="24"
+        height="24"
+        viewBox="0 0 256 256"
         fill="none"
-        strokeWidth="4.1"
-        strokeLinecap="round"
+        xmlns="http://www.w3.org/2000/svg"
       >
+        <rect x="16" y="16" width="224" height="224" rx="52" fill="#0c6b78" />
         <path
-          d="M3 8c9 0 11 5 13 9s4 7 13 7M3 15c8 0 8 12 18 14M29 3c-7 0-9 4-12 8"
-          stroke="var(--brand)"
+          fill="#ffffff"
+          d="M190 52 H96 A46 46 0 0 0 96 144 H100 A16 16 0 0 0 100 112 H96 A14 14 0 0 1 96 84 H190 A16 16 0 0 0 190 52 Z"
         />
-        <path d="M29 11c-4 0-5 2-7 4M3 23c3 0 4 3 6 5" stroke="#639472" />
+        <path
+          fill="#7ee6d8"
+          d="M66 204 H160 A46 46 0 0 0 160 112 H156 A16 16 0 0 0 156 144 H160 A14 14 0 0 1 160 172 H66 A16 16 0 0 0 66 204 Z"
+        />
       </svg>
-      subakti
+      <span>Subakti</span>
     </span>
   );
 }

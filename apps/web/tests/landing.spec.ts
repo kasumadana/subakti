@@ -16,7 +16,7 @@ for (const [width, height] of [
     const loaded = await page.evaluate(() =>
       [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family),
     );
-    for (const family of ["Atkinson", "Newsreader"])
+    for (const family of ["Inter", "JetBrains Mono"])
       expect(loaded.some((name) => name.includes(family))).toBeTruthy();
     await expect(page.getByRole("img")).toHaveJSProperty("complete", true);
     expect(

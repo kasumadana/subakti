@@ -4,8 +4,8 @@ import { memo, useId } from "react";
 // separate layer, so none of these paths represents a surveyed feature.
 type TerrainProps = { parcels: boolean; urban: boolean };
 
-const greens = ["#cbdcb9", "#d9e3c4", "#bcd3af", "#d0ddbb", "#dde5c9", "#c3d6b1"];
-const stone = ["#d8d4c9", "#dbd7cd", "#d4d1c8", "#e0ded4"];
+const greens = ["#cfe5d5", "#dcebdd", "#c2dcc9", "#d4e8d9", "#e0efe1", "#c7e0ce"];
+const stone = ["#dbe3eb", "#e0e7ee", "#d5dfe8", "#e4ebf1"];
 
 // Terrace edges meet across a 272 × 176 tile. Each row follows the same
 // relief, but the field divisions and the terraces' depth vary independently.
@@ -104,7 +104,7 @@ export const Terrain = memo(function Terrain({ parcels, urban }: TerrainProps) {
   return (
     <g aria-hidden="true" pointerEvents="none">
       <defs>
-        <g id={`${uid}-terraces`} stroke="#eef0db" strokeWidth="1.2" strokeLinejoin="round">
+        <g id={`${uid}-terraces`} stroke="#edf2eb" strokeWidth="1.2" strokeLinejoin="round">
           {terraces.map((d, i) => (
             <path key={i} d={d} fill={greens[i]} />
           ))}
@@ -116,7 +116,7 @@ export const Terrain = memo(function Terrain({ parcels, urban }: TerrainProps) {
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(-18)"
         >
-          <rect width="272" height="176" fill="#e5eacf" />
+          <rect width="272" height="176" fill="#e6f0e9" />
           {[-272, 0, 272].flatMap((x) =>
             [-176, 0, 176].map((y) => (
               <use key={`${x},${y}`} href={`#${uid}-terraces`} x={x} y={y} />
@@ -135,11 +135,11 @@ export const Terrain = memo(function Terrain({ parcels, urban }: TerrainProps) {
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(-11)"
         >
-          <rect width="212" height="161" fill="#eae7de" />
+          <rect width="212" height="161" fill="#edf1f5" />
           <path
             d="M0 29H212 M0 67H212 M0 92H212 M0 130H212 M39 0V161 M97 0V161 M145 0V161"
             fill="none"
-            stroke="#f9f7ef"
+            stroke="#f8fafc"
             strokeWidth="2.7"
           />
           {town.map((d, i) => (
@@ -168,7 +168,7 @@ export const Terrain = memo(function Terrain({ parcels, urban }: TerrainProps) {
         </g>
       </defs>
 
-      <rect width="900" height="540" fill="var(--map-land, #e8e9df)" />
+      <rect width="900" height="540" fill="var(--map-land, #e7ecec)" />
       {parcels && (
         <g opacity=".93">
           <path
@@ -243,7 +243,7 @@ export const Terrain = memo(function Terrain({ parcels, urban }: TerrainProps) {
       )}
 
       <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-        <g stroke="var(--map-water, #91b8c7)" opacity=".78">
+        <g stroke="var(--map-water, #6fbcd4)" opacity=".82">
           <path
             strokeWidth="2.1"
             d="M226 0Q225 53 259 60T306 100Q322 115 383 130 M900 107Q799 111 752 161L722 195 M115 315 C142 383 202 377 189 414 S220 480 184 540 M475 270C460 320 397 307 411 345S436 386 414 470Q408 516 441 540"
@@ -257,9 +257,9 @@ export const Terrain = memo(function Terrain({ parcels, urban }: TerrainProps) {
             d="M240 335 C243 371 308 343 327 385 S269 413 283 468 S265 527 274 547"
           />
         </g>
-        <path d={lanes} stroke="#faf8ef" strokeWidth="2.6" />
-        <path d={roads} stroke="#cecdbf" strokeWidth="7" opacity=".8" />
-        <path d={roads} stroke="#fffdf6" strokeWidth="5.2" />
+        <path d={lanes} stroke="#f5f8f8" strokeWidth="2.6" />
+        <path d={roads} stroke="#c8d3d4" strokeWidth="7" opacity=".8" />
+        <path d={roads} stroke="#ffffff" strokeWidth="5.2" />
       </g>
     </g>
   );

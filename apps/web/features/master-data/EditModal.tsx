@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowRight, RefreshCw, X } from "lucide-react";
+import { ArrowRight, ArrowsClockwise, Warning, X } from "@phosphor-icons/react";
+import { Banner, Button } from "@cloudflare/kumo";
 import { ApiError } from "@/services/http";
 import {
   updateCluster,
@@ -444,15 +445,15 @@ export function EditModal({
     >
       <div className={s.dialogHead}>
         <h2 id="master-edit-title">{title}</h2>
-        <button
-          type="button"
-          className={s.dialogClose}
+        <Button
+          variant="ghost"
+          shape="square"
+          size="sm"
           aria-label="Tutup dialog"
           disabled={submitting}
           onClick={onClose}
-        >
-          <X size={20} />
-        </button>
+          icon={<X size={16} aria-hidden="true" />}
+        />
       </div>
 
       <form onSubmit={handleSubmit}>
@@ -463,29 +464,32 @@ export function EditModal({
           </p>
 
           {error && (
-            <div className={`${s.banner} ${conflict ? s.bannerWarn : s.bannerDanger}`} role="alert">
-              <div className={s.bannerBody}>
-                <AlertTriangle size={18} />
-                <div>
-                  <strong>{typeof error === "string" ? error : error.message}</strong>
-                  {conflict && error.currentRevision != null && (
-                    <p>Versi terbaru di server: v{error.currentRevision}.</p>
-                  )}
-                </div>
-              </div>
-              {conflict && (
-                <button
-                  type="button"
-                  className={s.btnSecondary}
-                  onClick={async () => {
-                    await onReloadRequested();
-                    onClose();
-                  }}
-                >
-                  <RefreshCw size={15} />
-                  Muat versi terbaru
-                </button>
-              )}
+            <div role="alert">
+              <Banner
+                variant={conflict ? "alert" : "error"}
+                icon={<Warning size={16} weight="fill" aria-hidden="true" />}
+                title={typeof error === "string" ? error : error.message}
+                description={
+                  conflict && error.currentRevision != null
+                    ? `Versi terbaru di server: v${error.currentRevision}.`
+                    : undefined
+                }
+                action={
+                  conflict ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<ArrowsClockwise size={14} aria-hidden="true" />}
+                      onClick={async () => {
+                        await onReloadRequested();
+                        onClose();
+                      }}
+                    >
+                      Muat versi terbaru
+                    </Button>
+                  ) : undefined
+                }
+              />
             </div>
           )}
 
@@ -747,7 +751,7 @@ export function EditModal({
                   <div key={c.label} className={s.diffRow}>
                     <span>{c.label}</span>
                     <span>{formatDiffVal(c.before)}</span>
-                    <ArrowRight size={14} aria-hidden="true" />
+                    <ArrowRight size={13} aria-hidden="true" />
                     <strong>{formatDiffVal(c.after)}</strong>
                   </div>
                 ))}
@@ -757,16 +761,17 @@ export function EditModal({
         </div>
 
         <div className={s.dialogFoot}>
-          <button type="button" className={s.btnSecondary} disabled={submitting} onClick={onClose}>
+          <Button variant="secondary" disabled={submitting} onClick={onClose}>
             Batal
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className={s.btnPrimary}
+            variant="primary"
+            loading={submitting}
             disabled={submitting || !!diffState.validationError || diffState.changes.length === 0}
           >
             {submitting ? "Menyimpan…" : "Simpan perubahan"}
-          </button>
+          </Button>
         </div>
       </form>
     </dialog>

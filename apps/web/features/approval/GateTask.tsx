@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@cloudflare/kumo";
 import { formatTime, formatDate, type Plan, type PlanAction } from "@/domain";
 import s from "./GateTask.module.css";
 
@@ -16,16 +17,15 @@ export function GateTask({
   const [report, setReport] = useState(false);
   const slot = plan.proposed.find((item) => item.timestamp === timestamp);
   if (plan.blocked === id)
-    return (
-      <p role="status">Hambatan tercatat. Pintu ini tidak perlu dikonfirmasi pada versi ini.</p>
-    );
+    return <p role="status">Hambatan tercatat. Pintu ini tidak perlu dikonfirmasi.</p>;
   if (!slot || !["pending", "final"].includes(plan.status))
     return <p role="status">Tunggu persetujuan koordinator atas jadwal baru.</p>;
   const ready = plan.ready.includes(id);
+
   return (
     <div className={s.task}>
-      <p>
-        {plan.live ? "Mode API" : "Simulasi"} · {formatDate(slot.timestamp)} · Versi {plan.version},
+      <p className={s.meta}>
+        {plan.live ? "API" : "Simulasi"} · {formatDate(slot.timestamp)} · Versi {plan.version},
         revisi {plan.revision}
       </p>
       <div className={s.hour}>
@@ -33,7 +33,7 @@ export function GateTask({
         <strong>Bukaan {slot.openings[id]}%</strong>
       </div>
       <details>
-        <summary>Jadwal pintu selama 24 jam</summary>
+        <summary>Jadwal pintu 24 jam</summary>
         <dl>
           {plan.proposed.map((item) => (
             <div
@@ -46,41 +46,44 @@ export function GateTask({
           ))}
         </dl>
       </details>
-      {ready ? (
-        <strong role="status">
+      {ready && (
+        <strong role="status" className={s.done}>
           {plan.status === "final" ? "Jadwal final." : "Kesiapan tercatat. Menunggu pintu lain."}
         </strong>
-      ) : (
-        <p>
-          Periksa apakah pintu bebas hambatan untuk seluruh jadwal. Konfirmasi hanya mencatat
-          kesiapan.
-        </p>
       )}
       {plan.status === "pending" &&
         (report ? (
           <>
             <p>
-              Laporkan sumbatan sampah di {id}? Koordinator perlu meninjau ulang jadwal dan semua
-              konfirmasi akan dihapus.
+              Laporkan hambatan di {id}? Semua konfirmasi sebelumnya perlu diulang setelah jadwal
+              direvisi.
             </p>
-            <button className={s.danger} onClick={() => act({ type: "block", gateId: id })}>
-              Laporkan hambatan
-            </button>
-            <button onClick={() => setReport(false)}>Batal</button>
+            <div className={s.actions}>
+              <Button variant="secondary" onClick={() => setReport(false)}>
+                Batal
+              </Button>
+              <Button variant="destructive" onClick={() => act({ type: "block", gateId: id })}>
+                Laporkan hambatan
+              </Button>
+            </div>
           </>
         ) : (
-          <>
+          <div className={s.actions}>
             {!ready && (
-              <button className={s.confirm} onClick={() => act({ type: "ready", gateId: id })}>
+              <Button
+                variant="primary"
+                className={s.grow}
+                onClick={() => act({ type: "ready", gateId: id })}
+              >
                 Konfirmasi siap {id}
-              </button>
+              </Button>
             )}
             {!plan.blocked && (
-              <button className={s.warn} onClick={() => setReport(true)}>
+              <Button variant="secondary-destructive" onClick={() => setReport(true)}>
                 Ada hambatan
-              </button>
+              </Button>
             )}
-          </>
+          </div>
         ))}
     </div>
   );

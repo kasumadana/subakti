@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useImperativeHandle, type Ref } from "react";
 import { createPortal } from "react-dom";
-import { LocateFixed, Maximize2, Minimize2 } from "lucide-react";
+import { CornersIn, CornersOut, Crosshair } from "@phosphor-icons/react";
 import { Map as City, Marker, LngLatBounds, NavigationControl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { band, type Network, type Slot } from "@/domain";
@@ -221,10 +221,14 @@ export default function CityMap({
           Temuku
         </button>
         <button title="Seluruh wilayah" onClick={() => reset.current()}>
-          <LocateFixed size={19} />
+          <Crosshair size={16} aria-hidden="true" />
         </button>
         <button title={expanded ? "Tutup layar penuh" : "Layar penuh"} onClick={onExpand}>
-          {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          {expanded ? (
+            <CornersIn size={16} aria-hidden="true" />
+          ) : (
+            <CornersOut size={16} aria-hidden="true" />
+          )}
         </button>
       </div>
       <div className={s.legend}>

@@ -43,7 +43,7 @@ for (const [width, height] of [
     await page.evaluate(() => document.fonts.ready);
     expect(
       await page.evaluate(() =>
-        [...document.fonts].some((f) => f.family.includes("Atkinson") && f.status === "loaded"),
+        [...document.fonts].some((f) => f.family.includes("Inter") && f.status === "loaded"),
       ),
     ).toBe(true);
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(width);
